@@ -28,7 +28,7 @@ export interface AgyWorkerOptions {
   addDirs?: string[] | undefined;
   executable: string;
   prefixArgs?: string[] | undefined;
-  mode: "accept-edits" | "plan";
+  mode: "accept-edits" | "auto" | "plan";
   model?: string | undefined;
   effort?: string | undefined;
   agent?: string | undefined;

@@ -103,6 +103,13 @@ function portNumber(env, name, fallback) {
     }
     return value;
 }
+function optionalMode(raw, name) {
+    if (!raw)
+        return undefined;
+    if (raw === "accept-edits" || raw === "auto" || raw === "plan")
+        return raw;
+    throw new Error(`${name} must be accept-edits, auto, or plan`);
+}
 function optionalEffort(raw) {
     if (!raw)
         return undefined;
@@ -242,6 +249,8 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
     const model = env.AGY_MODEL || undefined;
     const effort = optionalEffort(env.AGY_EFFORT);
     const agent = env.AGY_AGENT || undefined;
+    const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
+    const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
     let baseArgs;
     if (env.AGY_BASE_ARGS_JSON) {
         let parsed;
@@ -278,6 +287,8 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
         ...(agent ? { agent } : {}),
+        ...(implementerMode ? { implementerMode } : {}),
+        ...(testerMode ? { testerMode } : {}),
         sandbox,
         dangerouslySkipPermissions,
         defaultTimeoutMs,

@@ -196,6 +196,12 @@ export class WorkerManager {
   private requestHistory?: Promise<JobHistorySummary[]> | undefined;
   private readonly eventStore: EventStore;
   private readonly modelCatalog: ModelCatalog;
+
+  private modeFor(role: "implementer" | "tester"): "accept-edits" | "auto" | "plan" {
+    return role === "tester"
+      ? (this.config.testerMode ?? "plan")
+      : (this.config.implementerMode ?? "accept-edits");
+  }
   private readonly runsDir: string;
   private readonly fallbackRunsDirs: string[];
   private dashboardServer?: DashboardServer | undefined;
@@ -310,7 +316,7 @@ export class WorkerManager {
       ...(this.config.addDirs?.length ? { addDirs: this.config.addDirs } : {}),
       executable: this.config.executable,
       prefixArgs: this.prefixArgs,
-      mode: options.role === "tester" ? "plan" : "accept-edits",
+      mode: this.modeFor(options.role),
       model: options.model ?? this.config.model,
       effort: effectiveEffort,
       ...(this.config.agent ? { agent: this.config.agent } : {}),
@@ -1147,7 +1153,7 @@ export class WorkerManager {
         ...(this.config.addDirs?.length ? { addDirs: this.config.addDirs } : {}),
         executable: this.config.executable,
         prefixArgs: this.prefixArgs,
-        mode: role === "tester" ? "plan" : "accept-edits",
+        mode: this.modeFor(role),
         ...(this.config.model ? { model: this.config.model } : {}),
         ...(this.config.effort ? { effort: this.config.effort } : {}),
         ...(this.config.agent ? { agent: this.config.agent } : {}),

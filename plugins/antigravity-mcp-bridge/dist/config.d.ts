@@ -11,6 +11,9 @@ export interface BridgeConfig {
     runsDir?: string;
     model?: string;
     effort?: "low" | "medium" | "high" | "xhigh" | "max";
+    /** agy --mode per role. Defaults: implementer "accept-edits", tester "plan". */
+    implementerMode?: AgyMode;
+    testerMode?: AgyMode;
     agent?: string;
     sandbox: boolean;
     dangerouslySkipPermissions: boolean;
@@ -29,6 +32,7 @@ export interface BridgeConfig {
 }
 export declare function resolveDefaultRunsDir(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, homeDirectory?: string): string;
 export declare function resolveCandidateRunsDirs(configuredRunsDir?: string, env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, homeDirectory?: string): string[];
+export type AgyMode = "accept-edits" | "auto" | "plan";
 /**
  * Per-user configuration file, so marketplace installs (whose working
  * directory is a versioned plugin cache) can still name the real workspace

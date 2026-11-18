@@ -24,6 +24,11 @@ export class WorkerManager {
     requestHistory;
     eventStore;
     modelCatalog;
+    modeFor(role) {
+        return role === "tester"
+            ? (this.config.testerMode ?? "plan")
+            : (this.config.implementerMode ?? "accept-edits");
+    }
     runsDir;
     fallbackRunsDirs;
     dashboardServer;
@@ -128,7 +133,7 @@ export class WorkerManager {
             ...(this.config.addDirs?.length ? { addDirs: this.config.addDirs } : {}),
             executable: this.config.executable,
             prefixArgs: this.prefixArgs,
-            mode: options.role === "tester" ? "plan" : "accept-edits",
+            mode: this.modeFor(options.role),
             model: options.model ?? this.config.model,
             effort: effectiveEffort,
             ...(this.config.agent ? { agent: this.config.agent } : {}),
@@ -870,7 +875,7 @@ export class WorkerManager {
                 ...(this.config.addDirs?.length ? { addDirs: this.config.addDirs } : {}),
                 executable: this.config.executable,
                 prefixArgs: this.prefixArgs,
-                mode: role === "tester" ? "plan" : "accept-edits",
+                mode: this.modeFor(role),
                 ...(this.config.model ? { model: this.config.model } : {}),
                 ...(this.config.effort ? { effort: this.config.effort } : {}),
                 ...(this.config.agent ? { agent: this.config.agent } : {}),

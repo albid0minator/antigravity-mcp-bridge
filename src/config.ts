@@ -17,6 +17,9 @@ export interface BridgeConfig {
   runsDir?: string;
   model?: string;
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** agy --mode per role. Defaults: implementer "accept-edits", tester "plan". */
+  implementerMode?: AgyMode;
+  testerMode?: AgyMode;
   agent?: string;
   sandbox: boolean;
   dangerouslySkipPermissions: boolean;
@@ -145,6 +148,14 @@ function portNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): num
     throw new Error(`${name} must be an integer between 0 and 65535`);
   }
   return value;
+}
+
+export type AgyMode = "accept-edits" | "auto" | "plan";
+
+function optionalMode(raw: string | undefined, name: string): AgyMode | undefined {
+  if (!raw) return undefined;
+  if (raw === "accept-edits" || raw === "auto" || raw === "plan") return raw;
+  throw new Error(`${name} must be accept-edits, auto, or plan`);
 }
 
 function optionalEffort(raw: string | undefined): BridgeConfig["effort"] {
@@ -316,6 +327,8 @@ export function loadConfig(
   const model = env.AGY_MODEL || undefined;
   const effort = optionalEffort(env.AGY_EFFORT);
   const agent = env.AGY_AGENT || undefined;
+  const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
+  const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
   let baseArgs: string[] | undefined;
   if (env.AGY_BASE_ARGS_JSON) {
     let parsed: unknown;
@@ -348,6 +361,8 @@ export function loadConfig(
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
     ...(agent ? { agent } : {}),
+    ...(implementerMode ? { implementerMode } : {}),
+    ...(testerMode ? { testerMode } : {}),
     sandbox,
     dangerouslySkipPermissions,
     defaultTimeoutMs,

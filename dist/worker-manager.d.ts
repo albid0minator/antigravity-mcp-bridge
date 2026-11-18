@@ -161,6 +161,7 @@ export declare class WorkerManager {
     private requestHistory?;
     private readonly eventStore;
     private readonly modelCatalog;
+    private modeFor;
     private readonly runsDir;
     private readonly fallbackRunsDirs;
     private dashboardServer?;
