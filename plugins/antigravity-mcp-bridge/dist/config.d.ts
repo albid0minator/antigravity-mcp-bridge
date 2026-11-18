@@ -14,6 +14,8 @@ export interface BridgeConfig {
     /** agy --mode per role. Defaults: implementer "accept-edits", tester "plan". */
     implementerMode?: AgyMode;
     testerMode?: AgyMode;
+    /** Models tried in order when the worker model is unavailable (503 / no capacity). */
+    fallbackModels?: string[];
     agent?: string;
     sandbox: boolean;
     dangerouslySkipPermissions: boolean;

@@ -119,6 +119,13 @@ describe("job activity helpers", () => {
     expect(summarizeToolActivity([])).toEqual({ tool_calls: 0, files_changed: [], commands_run: 0, tool_errors: 0 });
   });
 
+  it("credits agy write_file steps that report the path under a capitalised Path key", () => {
+    const steps = [
+      { step_index: 1, state: "DONE", step_type: "tool", tool_name: "write_file", tool_info: { parameters: { Path: "/w/hello.txt" } } }
+    ];
+    expect(summarizeToolActivity(steps).files_changed).toEqual(["/w/hello.txt"]);
+  });
+
   it("caps files_changed at 20 and does not credit a failed write", () => {
     const steps = Array.from({ length: 30 }, (_, i) => ({
       step_index: i, state: "DONE", step_type: "tool", tool_name: "write_to_file", tool_info: { parameters: { TargetFile: `/w/f${i}.ts` } }

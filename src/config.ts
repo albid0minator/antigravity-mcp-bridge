@@ -20,6 +20,8 @@ export interface BridgeConfig {
   /** agy --mode per role. Defaults: implementer "accept-edits", tester "plan". */
   implementerMode?: AgyMode;
   testerMode?: AgyMode;
+  /** Models tried in order when the worker model is unavailable (503 / no capacity). */
+  fallbackModels?: string[];
   agent?: string;
   sandbox: boolean;
   dangerouslySkipPermissions: boolean;
@@ -327,6 +329,7 @@ export function loadConfig(
   const model = env.AGY_MODEL || undefined;
   const effort = optionalEffort(env.AGY_EFFORT);
   const agent = env.AGY_AGENT || undefined;
+  const fallbackModels = (env.AGY_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
   const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
   const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
   let baseArgs: string[] | undefined;
@@ -363,6 +366,7 @@ export function loadConfig(
     ...(agent ? { agent } : {}),
     ...(implementerMode ? { implementerMode } : {}),
     ...(testerMode ? { testerMode } : {}),
+    ...(fallbackModels.length ? { fallbackModels } : {}),
     sandbox,
     dangerouslySkipPermissions,
     defaultTimeoutMs,

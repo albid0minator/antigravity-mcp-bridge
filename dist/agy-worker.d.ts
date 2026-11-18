@@ -41,6 +41,8 @@ export interface AgyWorkerOptions {
     prefixArgs?: string[] | undefined;
     mode: "accept-edits" | "auto" | "plan";
     model?: string | undefined;
+    /** Models to switch to, in order, when the current one reports no capacity / 503. */
+    fallbackModels?: string[] | undefined;
     effort?: string | undefined;
     agent?: string | undefined;
     sandbox: boolean;
@@ -98,6 +100,8 @@ export declare class AgyWorker {
     private lastDeniedCount;
     private deniedBaselineTrusted;
     private unsafeTerminationError;
+    private currentModel;
+    private fallbackIndex;
     constructor(options: AgyWorkerOptions);
     delegate(task: string, timeouts?: number | DelegationTimeouts): Promise<DelegationResult>;
     status(): WorkerStatus;
@@ -111,6 +115,8 @@ export declare class AgyWorker {
      * Returns true when a turn is active and a finish request was sent.
      */
     requestGracefulFinish(): boolean;
+    /** Retry once per configured fallback model when the service reports no capacity; the conversation is preserved. */
+    private runTurnWithFallback;
     private runTurn;
     private ensureStarted;
     private handleLine;

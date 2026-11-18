@@ -317,4 +317,16 @@ describe("add_dirs", () => {
     const missing = homeWith({ add_dirs: [path.join(tmpdir(), "agy-definitely-missing-dir")] });
     expect(() => loadConfig({}, process.cwd(), { resolveExecutable: false, homeDirectory: missing.home })).toThrow(/add_dirs entry must be an existing directory/);
   });
+
+  it("parses per-role modes and fallback models from the environment", () => {
+    const config = loadConfig(
+      { AGY_IMPLEMENTER_MODE: "auto", AGY_TESTER_MODE: "plan", AGY_FALLBACK_MODELS: " gemini-3.8-flash-medium , claude-sonnet-4-6 ," },
+      process.cwd(),
+      { resolveExecutable: false }
+    );
+    expect(config.implementerMode).toBe("auto");
+    expect(config.testerMode).toBe("plan");
+    expect(config.fallbackModels).toEqual(["gemini-3.8-flash-medium", "claude-sonnet-4-6"]);
+    expect(() => loadConfig({ AGY_IMPLEMENTER_MODE: "bogus" }, process.cwd(), { resolveExecutable: false })).toThrow(/AGY_IMPLEMENTER_MODE/);
+  });
 });

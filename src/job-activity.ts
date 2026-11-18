@@ -22,7 +22,7 @@ const MAX_FILES_CHANGED = 20;
 const MAX_TARGET_CHARS = 120;
 const DENIAL_MESSAGE = /permission check failed|denied permission|auto-denied/i;
 const DISPLAY_NAMES: Record<string, string> = { view_file: "ViewFile", run_command: "RunCommand" };
-const PATH_KEYS = ["TargetFile", "AbsolutePath", "FilePath", "file_path", "path"];
+const PATH_KEYS = ["TargetFile", "AbsolutePath", "FilePath", "file_path", "path", "Path"];
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;

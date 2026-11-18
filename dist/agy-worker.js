@@ -50,8 +50,11 @@ export class AgyWorker {
     lastDeniedCount;
     deniedBaselineTrusted = true;
     unsafeTerminationError;
+    currentModel;
+    fallbackIndex = 0;
     constructor(options) {
         this.options = options;
+        this.currentModel = options.model;
     }
     delegate(task, timeouts = {}) {
         if (this.unsafeTerminationError)
@@ -89,7 +92,7 @@ export class AgyWorker {
                 throw new Error("Antigravity worker was stopped before the queued turn started");
             if (this.unsafeTerminationError)
                 throw this.unsafeRestartError();
-            return this.runTurn(task, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens);
+            return this.runTurnWithFallback(task, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens);
         });
         this.tail = job.catch(() => undefined);
         return job.finally(() => { this.queueDepth -= 1; });
@@ -148,6 +151,25 @@ export class AgyWorker {
             return false;
         }
     }
+    /** Retry once per configured fallback model when the service reports no capacity; the conversation is preserved. */
+    async runTurnWithFallback(task, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens) {
+        let currentTask = task;
+        for (;;) {
+            try {
+                return await this.runTurn(currentTask, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens);
+            }
+            catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                const next = this.options.fallbackModels?.[this.fallbackIndex];
+                if (!next || !/UNAVAILABLE|\b503\b|No capacity/i.test(message))
+                    throw error;
+                this.fallbackIndex += 1;
+                this.options.onRawEvent?.({ type: "stderr", text: `bridge: model ${this.currentModel ?? "default"} unavailable, switching to ${next}\n` });
+                this.currentModel = next;
+                currentTask = `[Retry after model switch] The previous model became unavailable mid-task. Check the workspace for work already done and finish only what is missing.\n\n${task}`;
+            }
+        }
+    }
     runTurn(task, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens) {
         this.ensureStarted();
         if (!this.child)
@@ -197,8 +219,8 @@ export class AgyWorker {
             args.push("--conversation", this.conversationId);
         else
             args.push("--new-project");
-        if (this.options.model)
-            args.push("--model", this.options.model);
+        if (this.currentModel)
+            args.push("--model", this.currentModel);
         if (this.options.effort)
             args.push("--effort", this.options.effort);
         if (this.options.agent)
@@ -321,7 +343,10 @@ export class AgyWorker {
             const guidance = /UNAVAILABLE|503|eligibility|quota/i.test(errorText)
                 ? " Service-side availability/quota error: treat this worker as BLOCKED, not a retry signal — do not re-dispatch the same brief against it."
                 : "";
-            void this.invalidate(new Error(errorText + guidance), true, true);
+            const partial = result.response?.trim()
+                ? ` Partial response produced before the failure: ${result.response.trim().slice(0, 600)}`
+                : "";
+            void this.invalidate(new Error(errorText + guidance + partial), true, true);
             return;
         }
         if (!result.response.trim()) {

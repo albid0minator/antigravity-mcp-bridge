@@ -148,7 +148,7 @@ export interface InspectTaskResult {
     response_truncated: boolean;
 }
 /** Short bridge contract appended to every job prompt: fewer re-reads and a bounded handoff keep controller context small. */
-export declare const WORKER_RULES = "[Working rules] Read each needed file once, whole, before editing; do not re-read a file you just wrote unless an edit failed. Prefer targeted edits over rewrites. Run only the commands the task needs.\n[Handoff] End with a concise handoff (max ~1,200 characters): files changed, checks run with results, anything unfinished. Do not restate the task.";
+export declare const WORKER_RULES = "[Working rules] Read each needed file once, whole, before editing; do not re-read a file you just wrote unless an edit failed. Prefer targeted edits over rewrites. Run only the commands the task needs. Prefer file tools to shell; if shell is needed, one simple command, no pipes.\n[Handoff] End with a concise handoff (max ~1,200 characters): files changed, checks run with results, anything unfinished. Do not restate the task.";
 export declare class WorkerManager {
     private readonly config;
     private readonly prefixArgs;

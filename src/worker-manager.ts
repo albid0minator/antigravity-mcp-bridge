@@ -184,7 +184,7 @@ export interface InspectTaskResult {
 }
 
 /** Short bridge contract appended to every job prompt: fewer re-reads and a bounded handoff keep controller context small. */
-export const WORKER_RULES = "[Working rules] Read each needed file once, whole, before editing; do not re-read a file you just wrote unless an edit failed. Prefer targeted edits over rewrites. Run only the commands the task needs.\n[Handoff] End with a concise handoff (max ~1,200 characters): files changed, checks run with results, anything unfinished. Do not restate the task.";
+export const WORKER_RULES = "[Working rules] Read each needed file once, whole, before editing; do not re-read a file you just wrote unless an edit failed. Prefer targeted edits over rewrites. Run only the commands the task needs. Prefer file tools to shell; if shell is needed, one simple command, no pipes.\n[Handoff] End with a concise handoff (max ~1,200 characters): files changed, checks run with results, anything unfinished. Do not restate the task.";
 
 export class WorkerManager {
   private readonly implicitWorkers = new Map<Role, AgyWorker>();
@@ -317,6 +317,7 @@ export class WorkerManager {
       executable: this.config.executable,
       prefixArgs: this.prefixArgs,
       mode: this.modeFor(options.role),
+      ...(this.config.fallbackModels?.length ? { fallbackModels: this.config.fallbackModels } : {}),
       model: options.model ?? this.config.model,
       effort: effectiveEffort,
       ...(this.config.agent ? { agent: this.config.agent } : {}),
@@ -1154,6 +1155,7 @@ export class WorkerManager {
         executable: this.config.executable,
         prefixArgs: this.prefixArgs,
         mode: this.modeFor(role),
+        ...(this.config.fallbackModels?.length ? { fallbackModels: this.config.fallbackModels } : {}),
         ...(this.config.model ? { model: this.config.model } : {}),
         ...(this.config.effort ? { effort: this.config.effort } : {}),
         ...(this.config.agent ? { agent: this.config.agent } : {}),

@@ -30,6 +30,8 @@ export interface AgyWorkerOptions {
   prefixArgs?: string[] | undefined;
   mode: "accept-edits" | "auto" | "plan";
   model?: string | undefined;
+  /** Models to switch to, in order, when the current one reports no capacity / 503. */
+  fallbackModels?: string[] | undefined;
   effort?: string | undefined;
   agent?: string | undefined;
   sandbox: boolean;
@@ -139,8 +141,12 @@ export class AgyWorker {
   private lastDeniedCount: number | undefined;
   private deniedBaselineTrusted = true;
   private unsafeTerminationError: Error | undefined;
+  private currentModel: string | undefined;
+  private fallbackIndex = 0;
 
-  constructor(private readonly options: AgyWorkerOptions) {}
+  constructor(private readonly options: AgyWorkerOptions) {
+    this.currentModel = options.model;
+  }
 
   delegate(task: string, timeouts: number | DelegationTimeouts = {}): Promise<DelegationResult> {
     if (this.unsafeTerminationError) return Promise.reject(this.unsafeRestartError());
@@ -174,7 +180,7 @@ export class AgyWorker {
     const job = this.tail.then(() => {
       if (generation !== this.stopGeneration) throw new Error("Antigravity worker was stopped before the queued turn started");
       if (this.unsafeTerminationError) throw this.unsafeRestartError();
-      return this.runTurn(task, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens);
+      return this.runTurnWithFallback(task, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens);
     });
     this.tail = job.catch(() => undefined);
     return job.finally(() => { this.queueDepth -= 1; });
@@ -233,6 +239,24 @@ export class AgyWorker {
     }
   }
 
+  /** Retry once per configured fallback model when the service reports no capacity; the conversation is preserved. */
+  private async runTurnWithFallback(task: string, inactivityTimeoutMs: number, maxDurationMs: number, maxSteps: number, maxTokens: number): Promise<DelegationResult> {
+    let currentTask = task;
+    for (;;) {
+      try {
+        return await this.runTurn(currentTask, inactivityTimeoutMs, maxDurationMs, maxSteps, maxTokens);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const next = this.options.fallbackModels?.[this.fallbackIndex];
+        if (!next || !/UNAVAILABLE|\b503\b|No capacity/i.test(message)) throw error;
+        this.fallbackIndex += 1;
+        this.options.onRawEvent?.({ type: "stderr", text: `bridge: model ${this.currentModel ?? "default"} unavailable, switching to ${next}\n` });
+        this.currentModel = next;
+        currentTask = `[Retry after model switch] The previous model became unavailable mid-task. Check the workspace for work already done and finish only what is missing.\n\n${task}`;
+      }
+    }
+  }
+
   private runTurn(task: string, inactivityTimeoutMs: number, maxDurationMs: number, maxSteps: number, maxTokens: number): Promise<DelegationResult> {
     this.ensureStarted();
     if (!this.child) return Promise.reject(new Error("Antigravity worker did not start"));
@@ -277,7 +301,7 @@ export class AgyWorker {
     ];
     if (this.conversationId) args.push("--conversation", this.conversationId);
     else args.push("--new-project");
-    if (this.options.model) args.push("--model", this.options.model);
+    if (this.currentModel) args.push("--model", this.currentModel);
     if (this.options.effort) args.push("--effort", this.options.effort);
     if (this.options.agent) args.push("--agent", this.options.agent);
     if (this.options.sandbox) args.push("--sandbox");
@@ -394,7 +418,10 @@ export class AgyWorker {
       const guidance = /UNAVAILABLE|503|eligibility|quota/i.test(errorText)
         ? " Service-side availability/quota error: treat this worker as BLOCKED, not a retry signal — do not re-dispatch the same brief against it."
         : "";
-      void this.invalidate(new Error(errorText + guidance), true, true);
+      const partial = result.response?.trim()
+        ? ` Partial response produced before the failure: ${result.response.trim().slice(0, 600)}`
+        : "";
+      void this.invalidate(new Error(errorText + guidance + partial), true, true);
       return;
     }
     if (!result.response.trim()) {

@@ -249,6 +249,7 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
     const model = env.AGY_MODEL || undefined;
     const effort = optionalEffort(env.AGY_EFFORT);
     const agent = env.AGY_AGENT || undefined;
+    const fallbackModels = (env.AGY_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
     const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
     const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
     let baseArgs;
@@ -289,6 +290,7 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
         ...(agent ? { agent } : {}),
         ...(implementerMode ? { implementerMode } : {}),
         ...(testerMode ? { testerMode } : {}),
+        ...(fallbackModels.length ? { fallbackModels } : {}),
         sandbox,
         dangerouslySkipPermissions,
         defaultTimeoutMs,

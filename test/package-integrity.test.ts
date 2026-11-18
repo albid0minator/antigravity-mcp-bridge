@@ -8,9 +8,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("Package Integrity", () => {
   it("packed tarball contains all runtime files referenced by scripts and excludes test/work/docs", () => {
-    const raw = execSync("npm pack --dry-run --json", { cwd: root, encoding: "utf8" });
+    const raw = execSync("npm pack --dry-run --json --ignore-scripts", { cwd: root, encoding: "utf8" });
     const parsed = JSON.parse(raw);
-    const files: string[] = parsed[0].files.map((f: { path: string }) => f.path);
+    const entry = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0] as { files: { path: string }[] };
+    const files: string[] = entry.files.map((f: { path: string }) => f.path);
 
     // Required files
     expect(files).toContain("scripts/smoke.mjs");
