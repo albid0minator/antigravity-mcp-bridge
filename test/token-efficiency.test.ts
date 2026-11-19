@@ -292,9 +292,9 @@ describe("toolset", () => {
   it("registers only the core tools by default and keeps recovery and dashboard tools visible", async () => {
     const client = await connect(makeManager());
     const names = (await client.listTools()).tools.map((tool) => tool.name);
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(13);
     for (const hidden of HIDDEN_IN_CORE) expect(names).not.toContain(hidden);
-    for (const kept of ["agy_history", "agy_events", "open_dashboard", "dispatch_task", "wait_task"]) expect(names).toContain(kept);
+    for (const kept of ["agy_history", "overview", "agy_events", "open_dashboard", "dispatch_task", "wait_task"]) expect(names).toContain(kept);
 
     const info = (await client.callTool({ name: "runtime_info", arguments: {} })).structuredContent as { toolset: string; instructions: string };
     expect(info.toolset).toBe("core");
@@ -309,7 +309,7 @@ describe("toolset", () => {
   it("registers every tool in full mode", async () => {
     const client = await connect(makeManager({ toolset: "full" }));
     const names = (await client.listTools()).tools.map((tool) => tool.name);
-    expect(names).toHaveLength(18);
+    expect(names).toHaveLength(19);
     for (const hidden of HIDDEN_IN_CORE) expect(names).toContain(hidden);
     const info = (await client.callTool({ name: "runtime_info", arguments: {} })).structuredContent as { toolset: string };
     expect(info.toolset).toBe("full");

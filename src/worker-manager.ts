@@ -991,6 +991,58 @@ export class WorkerManager {
     return { jobs: all.slice(0, limit) };
   }
 
+  /**
+   * Compact per-worker view of recent jobs: what each launch did (status, files,
+   * commands, last progress) and the conversation id needed to resume it later.
+   * Works across bridge restarts because it is rebuilt from the persisted runs.
+   */
+  async getOverview(filter?: { workerId?: string | undefined; limit?: number | undefined }): Promise<{ workers: Array<Record<string, unknown>> }> {
+    const limit = Math.min(Math.max(filter?.limit ?? 10, 1), 50);
+    const { jobs } = await this.getHistory({ workerId: filter?.workerId, limit });
+    const live = new Map(this.getExplicitWorkersList().map((w) => [w.workerId, w]));
+    const trim = (text: string | undefined, max: number): string | undefined => {
+      if (!text) return undefined;
+      const flat = text.replace(/\s+/g, " ").trim();
+      return flat.length > max ? `${flat.slice(0, max)}...` : flat;
+    };
+    const byWorker = new Map<string, { worker_id: string; role: string; workspace: string; live: boolean; model?: string | undefined; state?: string | undefined; queue_depth?: number | undefined; jobs: Array<Record<string, unknown>> }>();
+    for (const job of jobs) {
+      let entry = byWorker.get(job.worker_id);
+      if (!entry) {
+        const worker = live.get(job.worker_id);
+        entry = {
+          worker_id: job.worker_id,
+          role: job.role,
+          workspace: job.workspace,
+          live: Boolean(worker),
+          ...(worker?.model ? { model: worker.model } : {}),
+          ...(worker ? { state: worker.status, queue_depth: worker.queueDepth } : {}),
+          jobs: []
+        };
+        byWorker.set(job.worker_id, entry);
+      }
+      const detail = (this.hasLiveJob(job.job_id)
+        ? this.inspectTask(job.job_id)
+        : this.eventStore.readDiskJob(job.job_id, { stepLimit: 1 })) as Record<string, unknown> | undefined;
+      const activity = (detail?.tool_activity ?? undefined) as { files_changed?: string[]; commands_run?: number; tool_errors?: number } | undefined;
+      entry.jobs.push({
+        job_id: job.job_id,
+        status: job.status,
+        brief: trim(job.brief, 120),
+        created_at: job.created_at,
+        ...(job.finished_at ? { finished_at: job.finished_at } : {}),
+        ...(job.duration_seconds !== undefined ? { duration_seconds: job.duration_seconds } : {}),
+        ...(detail?.conversation_id ? { conversation_id: detail.conversation_id } : {}),
+        ...(detail?.last_activity_at ? { last_activity_at: detail.last_activity_at } : {}),
+        ...(detail?.last_progress ? { last_progress: detail.last_progress } : {}),
+        ...(typeof detail?.total_steps === "number" ? { total_steps: detail.total_steps } : {}),
+        ...(activity ? { files_changed: activity.files_changed ?? [], commands_run: activity.commands_run ?? 0, tool_errors: activity.tool_errors ?? 0 } : {}),
+        ...(job.error ? { error: trim(job.error, 200) } : {})
+      });
+    }
+    return { workers: Array.from(byWorker.values()) };
+  }
+
   getExplicitWorkersList(): Array<{
     workerId: string;
     role: Role;

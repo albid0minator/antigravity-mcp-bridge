@@ -261,6 +261,17 @@ export declare class WorkerManager {
     }): Promise<{
         jobs: JobHistorySummary[];
     }>;
+    /**
+     * Compact per-worker view of recent jobs: what each launch did (status, files,
+     * commands, last progress) and the conversation id needed to resume it later.
+     * Works across bridge restarts because it is rebuilt from the persisted runs.
+     */
+    getOverview(filter?: {
+        workerId?: string | undefined;
+        limit?: number | undefined;
+    }): Promise<{
+        workers: Array<Record<string, unknown>>;
+    }>;
     getExplicitWorkersList(): Array<{
         workerId: string;
         role: Role;

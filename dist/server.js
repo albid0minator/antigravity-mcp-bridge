@@ -265,6 +265,22 @@ export function createServer(manager, options = {}) {
             return failure(error);
         }
     });
+    server.registerTool("overview", {
+        title: "Antigravity Workers Overview",
+        description: "Compact per-worker view of recent jobs: status, last progress, files changed, commands run and the conversation id. Survives bridge restarts. Use it to see what each launch did; do not poll.",
+        inputSchema: z.object({
+            worker_id: z.string().optional().describe("Only this worker"),
+            limit: z.number().int().min(1).max(50).optional().describe("Maximum recent jobs to include (default 10)")
+        })
+    }, async ({ worker_id, limit }) => {
+        try {
+            const result = await manager.getOverview({ workerId: worker_id, limit });
+            return success(result, `Overview of ${result.workers.length} worker(s).`);
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
     server.registerTool("agy_history", {
         title: "Antigravity Task History",
         description: "List newest jobs with terminal summaries across the server lifetime and restarts.",

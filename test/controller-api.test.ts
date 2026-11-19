@@ -1196,3 +1196,35 @@ describe("Controller API (Tasks 5-7)", () => {
     });
   });
 });
+
+describe("overview", () => {
+  it("lists recent jobs per worker with progress info, including after a bridge restart", async () => {
+    const { mgr, runsDir } = makeManager();
+    const worker = await mgr.createWorker({ role: "implementer", workspace: process.cwd() });
+    const job = await mgr.dispatchTask(worker.workerId, "DELAY:50:overview");
+    await mgr.waitTaskUntilTerminal(job.jobId);
+
+    const live = await mgr.getOverview();
+    expect(live.workers).toHaveLength(1);
+    const liveEntry = live.workers[0] as { worker_id: string; live: boolean; jobs: Array<{ job_id: string; status: string; conversation_id?: string }> };
+    expect(liveEntry.worker_id).toBe(worker.workerId);
+    expect(liveEntry.live).toBe(true);
+    expect(liveEntry.jobs[0]).toMatchObject({ job_id: job.jobId, status: "succeeded" });
+    expect(liveEntry.jobs[0]?.conversation_id).toBeTruthy();
+
+    const restarted = new WorkerManager({
+      executable: process.execPath,
+      allowedRoots: [process.cwd(), runsDir],
+      sandbox: false,
+      dangerouslySkipPermissions: false,
+      defaultTimeoutMs: 5_000,
+      maxStderrBytes: 4_096
+    }, [fixture], { runsDir });
+    managers.push(restarted);
+    const after = await restarted.getOverview();
+    const afterEntry = after.workers[0] as { live: boolean; jobs: Array<{ job_id: string; status: string; conversation_id?: string }> };
+    expect(afterEntry.live).toBe(false);
+    expect(afterEntry.jobs[0]).toMatchObject({ job_id: job.jobId, status: "succeeded" });
+    expect(afterEntry.jobs[0]?.conversation_id).toBe(liveEntry.jobs[0]?.conversation_id);
+  });
+});
