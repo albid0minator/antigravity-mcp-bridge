@@ -25,6 +25,10 @@ export interface CreateWorkerOptions {
     model?: string | undefined;
     effort?: BridgeConfig["effort"] | undefined;
     constraints?: string | undefined;
+    /** Resume an earlier agy conversation (e.g. after a pause or a bridge restart). */
+    resumeConversationId?: string | undefined;
+    /** Resume the conversation of an earlier job; resolved from live or persisted history. */
+    resumeJobId?: string | undefined;
 }
 export interface ExplicitWorkerInfo {
     workerId: string;
@@ -69,6 +73,8 @@ export interface JobRecord {
     budgetKind?: BudgetKind | undefined;
     lastActivityAt?: string | undefined;
     lastProgress?: string | undefined;
+    /** Set when the controller paused the job (canceled but conversation preserved). */
+    paused?: boolean | undefined;
     stepEvents: Array<{
         step_type?: string | undefined;
         state?: string | undefined;
@@ -235,6 +241,20 @@ export declare class WorkerManager {
     private jobWarnings;
     private compactInspection;
     private elapsedSeconds;
+    /** Conversation id to resume, from an explicit id or from a live/persisted job. Throws when it cannot be found. */
+    private resolveResumeConversation;
+    /**
+     * Stop an active or queued job like cancelTask, but keep the worker's
+     * conversation so it can be continued later (same worker, or a new worker
+     * created with resume_job_id after a bridge restart).
+     */
+    pauseTask(jobId: string): Promise<{
+        jobId: string;
+        status: JobStatus;
+        active: boolean;
+        paused: boolean;
+        conversationId?: string | undefined;
+    }>;
     cancelTask(jobId: string): Promise<{
         jobId: string;
         status: JobStatus;

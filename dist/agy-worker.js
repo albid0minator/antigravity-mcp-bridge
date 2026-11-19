@@ -55,6 +55,7 @@ export class AgyWorker {
     constructor(options) {
         this.options = options;
         this.currentModel = options.model;
+        this.conversationId = options.conversationId;
     }
     delegate(task, timeouts = {}) {
         if (this.unsafeTerminationError)

@@ -43,6 +43,8 @@ export interface AgyWorkerOptions {
     model?: string | undefined;
     /** Models to switch to, in order, when the current one reports no capacity / 503. */
     fallbackModels?: string[] | undefined;
+    /** Resume this existing agy conversation instead of starting a new project. */
+    conversationId?: string | undefined;
     effort?: string | undefined;
     agent?: string | undefined;
     sandbox: boolean;

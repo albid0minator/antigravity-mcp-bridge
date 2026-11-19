@@ -124,6 +124,7 @@ export class WorkerManager {
     async createWorker(options) {
         const workspace = resolveAllowedWorkspace(options.workspace, this.config.allowedRoots);
         checkRequiredTools(options.requiredTools ?? []);
+        const resumeConversationId = this.resolveResumeConversation(options);
         this.workerCounter += 1;
         const workerId = `worker-${options.role}-${Date.now()}-${this.workerCounter}`;
         const effectiveEffort = options.effort ?? this.config.effort;
@@ -137,6 +138,7 @@ export class WorkerManager {
             ...(this.config.fallbackModels?.length ? { fallbackModels: this.config.fallbackModels } : {}),
             model: options.model ?? this.config.model,
             effort: effectiveEffort,
+            ...(resumeConversationId ? { conversationId: resumeConversationId } : {}),
             ...(this.config.agent ? { agent: this.config.agent } : {}),
             sandbox: this.config.sandbox,
             dangerouslySkipPermissions: this.config.dangerouslySkipPermissions,
@@ -171,7 +173,8 @@ export class WorkerManager {
                 workspace,
                 model: info.model,
                 effort: info.effort,
-                constraints: options.constraints
+                constraints: options.constraints,
+                ...(resumeConversationId ? { resumed_conversation_id: resumeConversationId } : {})
             }
         });
         return {
@@ -603,6 +606,71 @@ export class WorkerManager {
         const endMs = finishedAt ? Date.parse(finishedAt) : Date.now();
         return Math.max(0, (endMs - Date.parse(startedAt)) / 1_000);
     }
+    /** Conversation id to resume, from an explicit id or from a live/persisted job. Throws when it cannot be found. */
+    resolveResumeConversation(options) {
+        if (options.resumeConversationId) {
+            const id = options.resumeConversationId.trim();
+            if (!/^[A-Za-z0-9_-]{8,128}$/.test(id))
+                throw new Error("resume_conversation_id has an unexpected format");
+            return id;
+        }
+        if (!options.resumeJobId)
+            return undefined;
+        const live = this.jobs.get(options.resumeJobId);
+        const fromLive = live?.conversationId ?? this.explicitWorkers.get(live?.workerId ?? "")?.worker.getConversationId();
+        const id = fromLive ?? this.eventStore.readDiskJob(options.resumeJobId)?.conversation_id;
+        if (!id)
+            throw new Error(`No conversation id found for job ${options.resumeJobId}; nothing to resume.`);
+        return id;
+    }
+    /**
+     * Stop an active or queued job like cancelTask, but keep the worker's
+     * conversation so it can be continued later (same worker, or a new worker
+     * created with resume_job_id after a bridge restart).
+     */
+    async pauseTask(jobId) {
+        const job = this.jobs.get(jobId);
+        if (!job) {
+            const persisted = this.eventStore.readDiskJob(jobId);
+            if (persisted)
+                return { jobId, status: persisted.status, active: false, paused: false, conversationId: persisted.conversation_id };
+            throw new Error(`Job not found: ${jobId}`);
+        }
+        if (job.status === "succeeded" || job.status === "failed" || job.status === "canceled" || job.status === "orphaned") {
+            return { jobId, status: job.status, active: false, paused: job.paused === true, conversationId: job.conversationId };
+        }
+        const worker = this.explicitWorkers.get(job.workerId);
+        const isActive = worker?.activeJob?.jobId === jobId;
+        const conversationId = (isActive ? worker?.worker.getConversationId() : undefined) ?? job.conversationId;
+        job.status = "canceled";
+        job.paused = true;
+        if (conversationId)
+            job.conversationId = conversationId;
+        if (job.deadlineTimer)
+            clearTimeout(job.deadlineTimer);
+        if (job.gracefulFinishTimer)
+            clearTimeout(job.gracefulFinishTimer);
+        job.finishedAt = new Date().toISOString();
+        if (isActive && worker) {
+            worker.worker.interruptActiveTurn(new Error("Active job was paused by controller"));
+        }
+        else if (worker) {
+            worker.queue = worker.queue.filter((j) => j.jobId !== jobId);
+        }
+        this.eventStore.recordEvent({
+            eventType: "lifecycle",
+            workerId: job.workerId,
+            jobId,
+            data: {
+                lifecycle: "canceled",
+                finished_at: job.finishedAt,
+                active: isActive,
+                paused: true,
+                ...(conversationId ? { conversation_id: conversationId } : {})
+            }
+        });
+        return { jobId, status: "canceled", active: isActive, paused: true, conversationId };
+    }
     async cancelTask(jobId) {
         const job = this.jobs.get(jobId);
         if (!job) {
@@ -729,6 +797,7 @@ export class WorkerManager {
                 ...(job.budgetKind ? { budget_kind: job.budgetKind } : {}),
                 ...(job.maxSteps !== undefined ? { max_steps: job.maxSteps } : {}),
                 ...(job.maxTurnTokens !== undefined ? { max_turn_tokens: job.maxTurnTokens } : {}),
+                ...(job.paused ? { paused: true } : {}),
                 ...(job.result ? { result: job.result } : {}),
                 ...(job.error ? { error: job.error } : {})
             });
@@ -784,6 +853,7 @@ export class WorkerManager {
                 status: job.status,
                 brief: trim(job.brief, 120),
                 created_at: job.created_at,
+                ...(job.paused ? { paused: true } : {}),
                 ...(job.finished_at ? { finished_at: job.finished_at } : {}),
                 ...(job.duration_seconds !== undefined ? { duration_seconds: job.duration_seconds } : {}),
                 ...(detail?.conversation_id ? { conversation_id: detail.conversation_id } : {}),

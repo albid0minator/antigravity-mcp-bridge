@@ -1228,3 +1228,50 @@ describe("overview", () => {
     expect(afterEntry.jobs[0]?.conversation_id).toBe(liveEntry.jobs[0]?.conversation_id);
   });
 });
+
+describe("pause and resume", () => {
+  const baseConfig = (runsDir: string): BridgeConfig => ({
+    executable: process.execPath,
+    allowedRoots: [process.cwd(), runsDir],
+    sandbox: false,
+    dangerouslySkipPermissions: false,
+    defaultTimeoutMs: 5_000,
+    maxStderrBytes: 4_096
+  });
+
+  it("pauses a running job keeping its conversation, and resumes it on a new worker after a restart", async () => {
+    const { mgr, runsDir } = makeManager();
+    const worker = await mgr.createWorker({ role: "implementer", workspace: process.cwd() });
+    const job = await mgr.dispatchTask(worker.workerId, "DELAY:30000:pause-me", undefined, undefined, { totalDurationSeconds: 120 });
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const view = mgr.inspectTask(job.jobId) as { status: string; conversation_id?: string };
+      if (view.status === "running" && view.conversation_id) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    const paused = await mgr.pauseTask(job.jobId);
+    expect(paused).toMatchObject({ status: "canceled", paused: true, active: true });
+    expect(paused.conversationId).toBeTruthy();
+    // Pausing again is a no-op on an already stopped job.
+    expect(await mgr.pauseTask(job.jobId)).toMatchObject({ status: "canceled", paused: true, active: false });
+
+    const restarted = new WorkerManager(baseConfig(runsDir), [fixture], { runsDir });
+    managers.push(restarted);
+    const history = (await restarted.getHistory()).jobs;
+    expect(history[0]).toMatchObject({ job_id: job.jobId, status: "canceled", paused: true });
+
+    const resumed = await restarted.createWorker({ role: "implementer", workspace: process.cwd(), resumeJobId: job.jobId });
+    const next = await restarted.dispatchTask(resumed.workerId, "continue now");
+    await restarted.waitTaskUntilTerminal(next.jobId);
+    const overview = await restarted.getOverview({ workerId: resumed.workerId });
+    const entry = overview.workers[0] as { jobs: Array<{ conversation_id?: string; status: string }> };
+    expect(entry.jobs[0]?.status).toBe("succeeded");
+    expect(entry.jobs[0]?.conversation_id).toBe(paused.conversationId);
+  }, 30_000);
+
+  it("rejects an unknown job or a malformed conversation id when resuming", async () => {
+    const { mgr } = makeManager();
+    await expect(mgr.createWorker({ role: "implementer", workspace: process.cwd(), resumeJobId: "job-does-not-exist" })).rejects.toThrow(/nothing to resume/i);
+    await expect(mgr.createWorker({ role: "implementer", workspace: process.cwd(), resumeConversationId: "bad id; rm -rf" })).rejects.toThrow(/unexpected format/i);
+  });
+});

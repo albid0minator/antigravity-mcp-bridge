@@ -160,6 +160,7 @@ export interface JobHistorySummary {
   budget_kind?: "steps" | "tokens" | undefined;
   max_steps?: number | undefined;
   max_turn_tokens?: number | undefined;
+  paused?: boolean | undefined;
   result?: string | undefined;
   error?: string | undefined;
 }
@@ -313,6 +314,7 @@ export class EventStore extends EventEmitter {
         let maxTurnTokens: number | undefined;
         let result: string | undefined;
         let error: string | undefined;
+        let paused = false;
 
         for (const line of lines) {
           try {
@@ -359,6 +361,7 @@ export class EventStore extends EventEmitter {
               } else if (state === "canceled") {
                 status = "canceled";
                 finishedAt = (d.finished_at as string) || evt.timestamp;
+                if (d.paused === true) paused = true;
               }
             } else if (evt.eventType === "result" || evt.event === "result" || evt.result) {
               const resStatus = d.status as string | undefined;
@@ -426,6 +429,7 @@ export class EventStore extends EventEmitter {
             ...(budgetKind ? { budget_kind: budgetKind } : {}),
             ...(maxSteps !== undefined ? { max_steps: maxSteps } : {}),
             ...(maxTurnTokens !== undefined ? { max_turn_tokens: maxTurnTokens } : {}),
+            ...(paused ? { paused: true } : {}),
             ...(result ? { result } : {}),
             ...(error ? { error } : {})
           });

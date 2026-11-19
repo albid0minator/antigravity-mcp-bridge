@@ -206,6 +206,7 @@ export class EventStore extends EventEmitter {
                     let maxTurnTokens;
                     let result;
                     let error;
+                    let paused = false;
                     for (const line of lines) {
                         try {
                             const evt = JSON.parse(line);
@@ -275,6 +276,8 @@ export class EventStore extends EventEmitter {
                                 else if (state === "canceled") {
                                     status = "canceled";
                                     finishedAt = d.finished_at || evt.timestamp;
+                                    if (d.paused === true)
+                                        paused = true;
                                 }
                             }
                             else if (evt.eventType === "result" || evt.event === "result" || evt.result) {
@@ -351,6 +354,7 @@ export class EventStore extends EventEmitter {
                             ...(budgetKind ? { budget_kind: budgetKind } : {}),
                             ...(maxSteps !== undefined ? { max_steps: maxSteps } : {}),
                             ...(maxTurnTokens !== undefined ? { max_turn_tokens: maxTurnTokens } : {}),
+                            ...(paused ? { paused: true } : {}),
                             ...(result ? { result } : {}),
                             ...(error ? { error } : {})
                         });

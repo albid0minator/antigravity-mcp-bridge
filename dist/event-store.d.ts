@@ -60,6 +60,7 @@ export interface JobHistorySummary {
     budget_kind?: "steps" | "tokens" | undefined;
     max_steps?: number | undefined;
     max_turn_tokens?: number | undefined;
+    paused?: boolean | undefined;
     result?: string | undefined;
     error?: string | undefined;
 }

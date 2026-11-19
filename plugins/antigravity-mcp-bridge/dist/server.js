@@ -98,11 +98,13 @@ export function createServer(manager, options = {}) {
             required_tools: z.array(z.string().min(1).max(64)).max(16).optional().describe("Task-specific executable names to preflight without launching AGY; module/package availability still needs native verification"),
             model: z.string().optional().describe("Optional model override"),
             effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional().describe("Optional effort override"),
-            constraints: z.string().optional().describe("Optional constraints prepended to all tasks for this worker")
+            constraints: z.string().optional().describe("Optional constraints prepended to all tasks for this worker"),
+            resume_job_id: z.string().min(1).optional().describe("Continue the conversation of an earlier (e.g. paused) job"),
+            resume_conversation_id: z.string().min(1).optional().describe("Continue this conversation id")
         })
-    }, async ({ role, workspace, required_tools, model, effort, constraints }) => {
+    }, async ({ role, workspace, required_tools, model, effort, constraints, resume_job_id, resume_conversation_id }) => {
         try {
-            const result = await manager.createWorker({ role, workspace, requiredTools: required_tools, model, effort, constraints });
+            const result = await manager.createWorker({ role, workspace, requiredTools: required_tools, model, effort, constraints, resumeJobId: resume_job_id, resumeConversationId: resume_conversation_id });
             return success(result, withHostWarnings(`Created worker ${result.workerId} (${result.role}) in ${result.workspace}.`));
         }
         catch (error) {
@@ -214,6 +216,24 @@ export function createServer(manager, options = {}) {
             return failure(error);
         }
     });
+    server.registerTool("pause_task", {
+        title: "Pause Task",
+        description: "Stop a task keeping its conversation; resume via create_worker resume_job_id. cancel_task resets it.",
+        inputSchema: z.object({
+            job_id: z.string().min(1).describe("Job ID to pause")
+        })
+    }, async ({ job_id }) => {
+        try {
+            const result = await manager.pauseTask(job_id);
+            const summary = result.paused
+                ? `Job ${result.jobId} paused (active=${result.active}); resume with conversation ${result.conversationId ?? "unknown"}.`
+                : `Job ${result.jobId} was already terminal with status ${result.status}; nothing paused.`;
+            return success(result, summary);
+        }
+        catch (error) {
+            return failure(error);
+        }
+    });
     server.registerTool("cancel_task", {
         title: "Cancel Task",
         description: "Cancel a task. Canceling an active task terminates the worker and resets its conversation. If the task is already terminal, returns its current status without mutating.",
@@ -267,10 +287,10 @@ export function createServer(manager, options = {}) {
     });
     server.registerTool("overview", {
         title: "Antigravity Workers Overview",
-        description: "Compact per-worker view of recent jobs: status, last progress, files changed, commands run and the conversation id. Survives bridge restarts. Use it to see what each launch did; do not poll.",
+        description: "Per-worker recent jobs: status, progress, files, conversation id. Do not poll.",
         inputSchema: z.object({
-            worker_id: z.string().optional().describe("Only this worker"),
-            limit: z.number().int().min(1).max(50).optional().describe("Maximum recent jobs to include (default 10)")
+            worker_id: z.string().optional().describe("Worker ID"),
+            limit: z.number().int().min(1).max(50).optional().describe("Max jobs (default 10)")
         })
     }, async ({ worker_id, limit }) => {
         try {
