@@ -249,6 +249,9 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
     const model = env.AGY_MODEL || undefined;
     const effort = optionalEffort(env.AGY_EFFORT);
     const agent = env.AGY_AGENT || undefined;
+    const opencodeBin = env.OPENCODE_BIN || undefined;
+    const opencodeAuto = /^(1|true|yes|on)$/i.test(env.OPENCODE_AUTO?.trim() ?? "");
+    const opencodeAgent = env.OPENCODE_AGENT || undefined;
     const fallbackModels = (env.AGY_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
     const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
     const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
@@ -291,6 +294,9 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
         ...(implementerMode ? { implementerMode } : {}),
         ...(testerMode ? { testerMode } : {}),
         ...(fallbackModels.length ? { fallbackModels } : {}),
+        ...(opencodeBin ? { opencodeBin } : {}),
+        ...(opencodeAuto ? { opencodeAuto } : {}),
+        ...(opencodeAgent ? { opencodeAgent } : {}),
         sandbox,
         dangerouslySkipPermissions,
         defaultTimeoutMs,

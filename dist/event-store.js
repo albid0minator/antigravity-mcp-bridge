@@ -207,6 +207,7 @@ export class EventStore extends EventEmitter {
                     let result;
                     let error;
                     let paused = false;
+                    let provider;
                     for (const line of lines) {
                         try {
                             const evt = JSON.parse(line);
@@ -220,6 +221,8 @@ export class EventStore extends EventEmitter {
                             if (evt.eventType === "lifecycle") {
                                 const state = (d.state || d.lifecycle);
                                 if (state === "queued") {
+                                    if (typeof d.provider === "string")
+                                        provider = d.provider;
                                     if (d.role)
                                         role = String(d.role);
                                     if (d.workspace)
@@ -355,6 +358,7 @@ export class EventStore extends EventEmitter {
                             ...(maxSteps !== undefined ? { max_steps: maxSteps } : {}),
                             ...(maxTurnTokens !== undefined ? { max_turn_tokens: maxTurnTokens } : {}),
                             ...(paused ? { paused: true } : {}),
+                            ...(provider ? { provider } : {}),
                             ...(result ? { result } : {}),
                             ...(error ? { error } : {})
                         });

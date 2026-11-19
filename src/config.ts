@@ -22,6 +22,13 @@ export interface BridgeConfig {
   testerMode?: AgyMode;
   /** Models tried in order when the worker model is unavailable (503 / no capacity). */
   fallbackModels?: string[];
+  /** Native opencode executable; resolved from PATH when unset (OPENCODE_BIN). */
+  opencodeBin?: string;
+  /** Arguments inserted before `run` (tests / wrappers). */
+  opencodePrefixArgs?: string[];
+  /** Pass --auto to opencode (OPENCODE_AUTO=1). Off by default. */
+  opencodeAuto?: boolean;
+  opencodeAgent?: string;
   agent?: string;
   sandbox: boolean;
   dangerouslySkipPermissions: boolean;
@@ -329,6 +336,9 @@ export function loadConfig(
   const model = env.AGY_MODEL || undefined;
   const effort = optionalEffort(env.AGY_EFFORT);
   const agent = env.AGY_AGENT || undefined;
+  const opencodeBin = env.OPENCODE_BIN || undefined;
+  const opencodeAuto = /^(1|true|yes|on)$/i.test(env.OPENCODE_AUTO?.trim() ?? "");
+  const opencodeAgent = env.OPENCODE_AGENT || undefined;
   const fallbackModels = (env.AGY_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
   const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
   const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
@@ -367,6 +377,9 @@ export function loadConfig(
     ...(implementerMode ? { implementerMode } : {}),
     ...(testerMode ? { testerMode } : {}),
     ...(fallbackModels.length ? { fallbackModels } : {}),
+    ...(opencodeBin ? { opencodeBin } : {}),
+    ...(opencodeAuto ? { opencodeAuto } : {}),
+    ...(opencodeAgent ? { opencodeAgent } : {}),
     sandbox,
     dangerouslySkipPermissions,
     defaultTimeoutMs,

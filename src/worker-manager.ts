@@ -1,6 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
 import path from "node:path";
 import { normalizeDeniedAction, type AgyTerminalResult, type AgyUsage, type DelegationResult } from "./agy-protocol.js";
+import { OpenCodeWorker, resolveOpenCodeExecutable, type BridgeWorker } from "./opencode-worker.js";
 import { AgyBudgetError, AgyTimeoutError, AgyWorker, type AgyWorkerRawEvent, type BudgetKind, type TimeoutKind, type WorkerStatus } from "./agy-worker.js";
 import { resolveAllowedWorkspace, resolveCandidateRunsDirs, resolveDefaultRunsDir, type BridgeConfig, type Role } from "./config.js";
 import {
@@ -35,6 +36,8 @@ export interface DispatchTaskResult {
   warnings?: string[];
 }
 
+export type WorkerProvider = "agy" | "opencode";
+
 export interface CreateWorkerOptions {
   requiredTools?: string[] | undefined;
   role: Role;
@@ -46,6 +49,8 @@ export interface CreateWorkerOptions {
   resumeConversationId?: string | undefined;
   /** Resume the conversation of an earlier job; resolved from live or persisted history. */
   resumeJobId?: string | undefined;
+  /** Which agent CLI runs this worker. Default agy. */
+  provider?: WorkerProvider | undefined;
 }
 
 export interface ExplicitWorkerInfo {
@@ -55,6 +60,7 @@ export interface ExplicitWorkerInfo {
   model?: string | undefined;
   effort?: string | undefined;
   hasConstraints: boolean;
+  provider: WorkerProvider;
   status: "idle" | "busy" | "closed";
   conversationId?: string | undefined;
   createdAt: string;
@@ -69,7 +75,8 @@ interface ExplicitWorkerInternal {
   constraints?: string | undefined;
   status: "idle" | "busy" | "closed";
   createdAt: string;
-  worker: AgyWorker;
+  worker: BridgeWorker;
+  provider: WorkerProvider;
   queue: JobRecord[];
   activeJob?: JobRecord | undefined;
 }
@@ -312,12 +319,30 @@ export class WorkerManager {
   async createWorker(options: CreateWorkerOptions): Promise<ExplicitWorkerInfo> {
     const workspace = resolveAllowedWorkspace(options.workspace, this.config.allowedRoots);
     checkRequiredTools(options.requiredTools ?? []);
-    const resumeConversationId = this.resolveResumeConversation(options);
+    const provider: WorkerProvider = options.provider ?? "agy";
+    const resumeConversationId = this.resolveResumeConversation(options, provider);
     this.workerCounter += 1;
     const workerId = `worker-${options.role}-${Date.now()}-${this.workerCounter}`;
 
     const effectiveEffort = options.effort ?? this.config.effort;
-    const agyWorker = new AgyWorker({
+    const raw = (event: AgyWorkerRawEvent) => { this.handleRawWorkerEvent(workerId, event); };
+    const agyWorker: BridgeWorker = provider === "opencode" ? new OpenCodeWorker({
+      role: options.role,
+      cwd: workspace,
+      executable: this.config.opencodeBin ?? resolveOpenCodeExecutable(),
+      ...(this.config.opencodePrefixArgs ? { prefixArgs: this.config.opencodePrefixArgs } : {}),
+      ...(options.model ? { model: options.model } : {}),
+      ...(this.config.opencodeAgent ? { agent: this.config.opencodeAgent } : {}),
+      ...(resumeConversationId ? { conversationId: resumeConversationId } : {}),
+      ...(this.config.opencodeAuto ? { auto: true } : {}),
+      title: `bridge-${workerId}`,
+      defaultTimeoutMs: this.config.defaultTimeoutMs,
+      ...(this.config.maxTurnTimeoutMs ? { defaultMaxTurnMs: this.config.maxTurnTimeoutMs } : {}),
+      ...(this.config.maxSteps ? { defaultMaxSteps: this.config.maxSteps } : {}),
+      ...(this.config.maxTurnTokens ? { defaultMaxTokens: this.config.maxTurnTokens } : {}),
+      maxStderrBytes: this.config.maxStderrBytes,
+      onRawEvent: raw
+    }) : new AgyWorker({
       role: options.role,
       cwd: workspace,
       ...(this.config.addDirs?.length ? { addDirs: this.config.addDirs } : {}),
@@ -348,6 +373,7 @@ export class WorkerManager {
       model: options.model ?? this.config.model,
       effort: effectiveEffort,
       constraints: options.constraints,
+      provider,
       status: "idle",
       createdAt: new Date().toISOString(),
       worker: agyWorker,
@@ -361,6 +387,7 @@ export class WorkerManager {
       workerId,
       data: {
         lifecycle: "worker_created",
+        provider,
         role: options.role,
         workspace,
         model: info.model,
@@ -377,6 +404,7 @@ export class WorkerManager {
       model: info.model,
       effort: info.effort,
       hasConstraints: Boolean(options.constraints),
+      provider,
       status: "idle",
       createdAt: info.createdAt
     };
@@ -480,6 +508,7 @@ export class WorkerManager {
       jobId,
       data: {
         lifecycle: "queued",
+        provider: worker.provider,
         role: worker.role,
         workspace: worker.workspace,
         brief,
@@ -839,18 +868,24 @@ export class WorkerManager {
   }
 
   /** Conversation id to resume, from an explicit id or from a live/persisted job. Throws when it cannot be found. */
-  private resolveResumeConversation(options: CreateWorkerOptions): string | undefined {
+  private resolveResumeConversation(options: CreateWorkerOptions, provider: WorkerProvider = "agy"): string | undefined {
+    const checked = (id: string): string => {
+      const isOpenCodeSession = id.startsWith("ses_");
+      if (provider === "opencode" && !isOpenCodeSession) throw new Error("This conversation belongs to agy, not opencode; create the worker with provider agy.");
+      if (provider === "agy" && isOpenCodeSession) throw new Error("This conversation belongs to opencode; create the worker with provider opencode.");
+      return id;
+    };
     if (options.resumeConversationId) {
       const id = options.resumeConversationId.trim();
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(id)) throw new Error("resume_conversation_id has an unexpected format");
-      return id;
+      return checked(id);
     }
     if (!options.resumeJobId) return undefined;
     const live = this.jobs.get(options.resumeJobId);
     const fromLive = live?.conversationId ?? this.explicitWorkers.get(live?.workerId ?? "")?.worker.getConversationId();
     const id = fromLive ?? this.eventStore.readDiskJob(options.resumeJobId)?.conversation_id;
     if (!id) throw new Error(`No conversation id found for job ${options.resumeJobId}; nothing to resume.`);
-    return id;
+    return checked(id);
   }
 
   /**
@@ -1079,7 +1114,7 @@ export class WorkerManager {
       const flat = text.replace(/\s+/g, " ").trim();
       return flat.length > max ? `${flat.slice(0, max)}...` : flat;
     };
-    const byWorker = new Map<string, { worker_id: string; role: string; workspace: string; live: boolean; model?: string | undefined; state?: string | undefined; queue_depth?: number | undefined; jobs: Array<Record<string, unknown>> }>();
+    const byWorker = new Map<string, { worker_id: string; role: string; workspace: string; live: boolean; provider?: string | undefined; model?: string | undefined; state?: string | undefined; queue_depth?: number | undefined; jobs: Array<Record<string, unknown>> }>();
     for (const job of jobs) {
       let entry = byWorker.get(job.worker_id);
       if (!entry) {
@@ -1089,6 +1124,7 @@ export class WorkerManager {
           role: job.role,
           workspace: job.workspace,
           live: Boolean(worker),
+          ...(worker ? { provider: worker.provider } : {}),
           ...(worker?.model ? { model: worker.model } : {}),
           ...(worker ? { state: worker.status, queue_depth: worker.queueDepth } : {}),
           jobs: []
@@ -1122,6 +1158,7 @@ export class WorkerManager {
     workerId: string;
     role: Role;
     workspace: string;
+    provider: WorkerProvider;
     model?: string | undefined;
     effort?: string | undefined;
     constraints?: string | undefined;
@@ -1133,6 +1170,7 @@ export class WorkerManager {
       workerId: w.workerId,
       role: w.role,
       workspace: w.workspace,
+      provider: w.provider,
       ...(w.model ? { model: w.model } : {}),
       ...(w.effort ? { effort: w.effort } : {}),
       ...(w.constraints ? { constraints: w.constraints } : {}),

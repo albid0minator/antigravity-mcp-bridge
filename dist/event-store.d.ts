@@ -61,6 +61,7 @@ export interface JobHistorySummary {
     max_steps?: number | undefined;
     max_turn_tokens?: number | undefined;
     paused?: boolean | undefined;
+    provider?: string | undefined;
     result?: string | undefined;
     error?: string | undefined;
 }

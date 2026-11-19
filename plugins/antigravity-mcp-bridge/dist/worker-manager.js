@@ -1,6 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
 import path from "node:path";
 import { normalizeDeniedAction } from "./agy-protocol.js";
+import { OpenCodeWorker, resolveOpenCodeExecutable } from "./opencode-worker.js";
 import { AgyBudgetError, AgyTimeoutError, AgyWorker } from "./agy-worker.js";
 import { resolveAllowedWorkspace, resolveCandidateRunsDirs, resolveDefaultRunsDir } from "./config.js";
 import { boundStepEvent, boundText, EventStore } from "./event-store.js";
@@ -124,11 +125,29 @@ export class WorkerManager {
     async createWorker(options) {
         const workspace = resolveAllowedWorkspace(options.workspace, this.config.allowedRoots);
         checkRequiredTools(options.requiredTools ?? []);
-        const resumeConversationId = this.resolveResumeConversation(options);
+        const provider = options.provider ?? "agy";
+        const resumeConversationId = this.resolveResumeConversation(options, provider);
         this.workerCounter += 1;
         const workerId = `worker-${options.role}-${Date.now()}-${this.workerCounter}`;
         const effectiveEffort = options.effort ?? this.config.effort;
-        const agyWorker = new AgyWorker({
+        const raw = (event) => { this.handleRawWorkerEvent(workerId, event); };
+        const agyWorker = provider === "opencode" ? new OpenCodeWorker({
+            role: options.role,
+            cwd: workspace,
+            executable: this.config.opencodeBin ?? resolveOpenCodeExecutable(),
+            ...(this.config.opencodePrefixArgs ? { prefixArgs: this.config.opencodePrefixArgs } : {}),
+            ...(options.model ? { model: options.model } : {}),
+            ...(this.config.opencodeAgent ? { agent: this.config.opencodeAgent } : {}),
+            ...(resumeConversationId ? { conversationId: resumeConversationId } : {}),
+            ...(this.config.opencodeAuto ? { auto: true } : {}),
+            title: `bridge-${workerId}`,
+            defaultTimeoutMs: this.config.defaultTimeoutMs,
+            ...(this.config.maxTurnTimeoutMs ? { defaultMaxTurnMs: this.config.maxTurnTimeoutMs } : {}),
+            ...(this.config.maxSteps ? { defaultMaxSteps: this.config.maxSteps } : {}),
+            ...(this.config.maxTurnTokens ? { defaultMaxTokens: this.config.maxTurnTokens } : {}),
+            maxStderrBytes: this.config.maxStderrBytes,
+            onRawEvent: raw
+        }) : new AgyWorker({
             role: options.role,
             cwd: workspace,
             ...(this.config.addDirs?.length ? { addDirs: this.config.addDirs } : {}),
@@ -158,6 +177,7 @@ export class WorkerManager {
             model: options.model ?? this.config.model,
             effort: effectiveEffort,
             constraints: options.constraints,
+            provider,
             status: "idle",
             createdAt: new Date().toISOString(),
             worker: agyWorker,
@@ -169,6 +189,7 @@ export class WorkerManager {
             workerId,
             data: {
                 lifecycle: "worker_created",
+                provider,
                 role: options.role,
                 workspace,
                 model: info.model,
@@ -184,6 +205,7 @@ export class WorkerManager {
             model: info.model,
             effort: info.effort,
             hasConstraints: Boolean(options.constraints),
+            provider,
             status: "idle",
             createdAt: info.createdAt
         };
@@ -280,6 +302,7 @@ export class WorkerManager {
             jobId,
             data: {
                 lifecycle: "queued",
+                provider: worker.provider,
                 role: worker.role,
                 workspace: worker.workspace,
                 brief,
@@ -607,12 +630,20 @@ export class WorkerManager {
         return Math.max(0, (endMs - Date.parse(startedAt)) / 1_000);
     }
     /** Conversation id to resume, from an explicit id or from a live/persisted job. Throws when it cannot be found. */
-    resolveResumeConversation(options) {
+    resolveResumeConversation(options, provider = "agy") {
+        const checked = (id) => {
+            const isOpenCodeSession = id.startsWith("ses_");
+            if (provider === "opencode" && !isOpenCodeSession)
+                throw new Error("This conversation belongs to agy, not opencode; create the worker with provider agy.");
+            if (provider === "agy" && isOpenCodeSession)
+                throw new Error("This conversation belongs to opencode; create the worker with provider opencode.");
+            return id;
+        };
         if (options.resumeConversationId) {
             const id = options.resumeConversationId.trim();
             if (!/^[A-Za-z0-9_-]{8,128}$/.test(id))
                 throw new Error("resume_conversation_id has an unexpected format");
-            return id;
+            return checked(id);
         }
         if (!options.resumeJobId)
             return undefined;
@@ -621,7 +652,7 @@ export class WorkerManager {
         const id = fromLive ?? this.eventStore.readDiskJob(options.resumeJobId)?.conversation_id;
         if (!id)
             throw new Error(`No conversation id found for job ${options.resumeJobId}; nothing to resume.`);
-        return id;
+        return checked(id);
     }
     /**
      * Stop an active or queued job like cancelTask, but keep the worker's
@@ -838,6 +869,7 @@ export class WorkerManager {
                     role: job.role,
                     workspace: job.workspace,
                     live: Boolean(worker),
+                    ...(worker ? { provider: worker.provider } : {}),
                     ...(worker?.model ? { model: worker.model } : {}),
                     ...(worker ? { state: worker.status, queue_depth: worker.queueDepth } : {}),
                     jobs: []
@@ -871,6 +903,7 @@ export class WorkerManager {
             workerId: w.workerId,
             role: w.role,
             workspace: w.workspace,
+            provider: w.provider,
             ...(w.model ? { model: w.model } : {}),
             ...(w.effort ? { effort: w.effort } : {}),
             ...(w.constraints ? { constraints: w.constraints } : {}),

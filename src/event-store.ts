@@ -161,6 +161,7 @@ export interface JobHistorySummary {
   max_steps?: number | undefined;
   max_turn_tokens?: number | undefined;
   paused?: boolean | undefined;
+  provider?: string | undefined;
   result?: string | undefined;
   error?: string | undefined;
 }
@@ -315,6 +316,7 @@ export class EventStore extends EventEmitter {
         let result: string | undefined;
         let error: string | undefined;
         let paused = false;
+        let provider: string | undefined;
 
         for (const line of lines) {
           try {
@@ -327,6 +329,7 @@ export class EventStore extends EventEmitter {
             if (evt.eventType === "lifecycle") {
               const state = (d.state || d.lifecycle) as string | undefined;
               if (state === "queued") {
+                if (typeof d.provider === "string") provider = d.provider;
                 if (d.role) role = String(d.role);
                 if (d.workspace) workspace = String(d.workspace);
                 if (typeof d.request_key === "string") requestKey = d.request_key;
@@ -430,6 +433,7 @@ export class EventStore extends EventEmitter {
             ...(maxSteps !== undefined ? { max_steps: maxSteps } : {}),
             ...(maxTurnTokens !== undefined ? { max_turn_tokens: maxTurnTokens } : {}),
             ...(paused ? { paused: true } : {}),
+            ...(provider ? { provider } : {}),
             ...(result ? { result } : {}),
             ...(error ? { error } : {})
           });

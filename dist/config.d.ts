@@ -16,6 +16,13 @@ export interface BridgeConfig {
     testerMode?: AgyMode;
     /** Models tried in order when the worker model is unavailable (503 / no capacity). */
     fallbackModels?: string[];
+    /** Native opencode executable; resolved from PATH when unset (OPENCODE_BIN). */
+    opencodeBin?: string;
+    /** Arguments inserted before `run` (tests / wrappers). */
+    opencodePrefixArgs?: string[];
+    /** Pass --auto to opencode (OPENCODE_AUTO=1). Off by default. */
+    opencodeAuto?: boolean;
+    opencodeAgent?: string;
     agent?: string;
     sandbox: boolean;
     dangerouslySkipPermissions: boolean;

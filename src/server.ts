@@ -103,16 +103,17 @@ export function createServer(manager: WorkerManager, options: { progressInterval
     inputSchema: z.object({
       role: roleSchema.describe("Implementer edits (accept-edits); tester reviews by instruction only (--mode plan is ignored by current agy, so it is not read-only)"),
       workspace: z.string().min(1).describe("Workspace directory inside AGY_ALLOWED_ROOTS"),
-      required_tools: z.array(z.string().min(1).max(64)).max(16).optional().describe("Task-specific executable names to preflight without launching AGY; module/package availability still needs native verification"),
+      required_tools: z.array(z.string().min(1).max(64)).max(16).optional().describe("Executables to preflight (presence only)"),
       model: z.string().optional().describe("Optional model override"),
       effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional().describe("Optional effort override"),
       constraints: z.string().optional().describe("Optional constraints prepended to all tasks for this worker"),
+      provider: z.enum(["agy", "opencode"]).optional().describe("Default agy"),
       resume_job_id: z.string().min(1).optional().describe("Continue the conversation of an earlier (e.g. paused) job"),
       resume_conversation_id: z.string().min(1).optional().describe("Continue this conversation id")
     })
-  }, async ({ role, workspace, required_tools, model, effort, constraints, resume_job_id, resume_conversation_id }) => {
+  }, async ({ role, workspace, required_tools, model, effort, constraints, provider, resume_job_id, resume_conversation_id }) => {
     try {
-      const result = await manager.createWorker({ role, workspace, requiredTools: required_tools, model, effort, constraints, resumeJobId: resume_job_id, resumeConversationId: resume_conversation_id });
+      const result = await manager.createWorker({ role, workspace, requiredTools: required_tools, model, effort, constraints, provider, resumeJobId: resume_job_id, resumeConversationId: resume_conversation_id });
       return success(result, withHostWarnings(`Created worker ${result.workerId} (${result.role}) in ${result.workspace}.`));
     } catch (error) {
       return failure(error);

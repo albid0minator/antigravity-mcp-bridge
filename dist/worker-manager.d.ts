@@ -18,6 +18,7 @@ export interface DispatchTaskResult {
     /** Advisory: present when the brief looks like multiple bundled workstreams. */
     warnings?: string[];
 }
+export type WorkerProvider = "agy" | "opencode";
 export interface CreateWorkerOptions {
     requiredTools?: string[] | undefined;
     role: Role;
@@ -29,6 +30,8 @@ export interface CreateWorkerOptions {
     resumeConversationId?: string | undefined;
     /** Resume the conversation of an earlier job; resolved from live or persisted history. */
     resumeJobId?: string | undefined;
+    /** Which agent CLI runs this worker. Default agy. */
+    provider?: WorkerProvider | undefined;
 }
 export interface ExplicitWorkerInfo {
     workerId: string;
@@ -37,6 +40,7 @@ export interface ExplicitWorkerInfo {
     model?: string | undefined;
     effort?: string | undefined;
     hasConstraints: boolean;
+    provider: WorkerProvider;
     status: "idle" | "busy" | "closed";
     conversationId?: string | undefined;
     createdAt: string;
@@ -296,6 +300,7 @@ export declare class WorkerManager {
         workerId: string;
         role: Role;
         workspace: string;
+        provider: WorkerProvider;
         model?: string | undefined;
         effort?: string | undefined;
         constraints?: string | undefined;
