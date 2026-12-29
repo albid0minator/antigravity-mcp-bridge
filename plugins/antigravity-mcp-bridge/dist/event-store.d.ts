@@ -115,6 +115,7 @@ export declare class EventStore extends EventEmitter {
         max_steps?: number | undefined;
         max_turn_tokens?: number | undefined;
         conversation_id?: string | undefined;
+        provider?: string | undefined;
         timeout_kind?: "inactivity" | "max_duration" | undefined;
         budget_kind?: "steps" | "tokens" | undefined;
         last_activity_at?: string | undefined;

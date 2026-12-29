@@ -3,6 +3,7 @@ import type { Role } from "./config.js";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { TaskAwareServer } from "./task-aware-server.js";
 import { WorkerManager } from "./worker-manager.js";
+import { PROVIDERS } from "./providers.js";
 
 const roleSchema = z.enum(["implementer", "tester"]);
 const optionalRoleSchema = roleSchema.optional().describe("Omit to target both roles");
@@ -11,6 +12,11 @@ const jobStatusSchema = z.enum(["queued", "running", "succeeded", "failed", "can
 function success(data: unknown, summary: string) {
   const structuredContent = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
   return { content: [{ type: "text" as const, text: summary }], structuredContent };
+}
+
+/** Results also carry ids under the parameter names (worker_id, job_id), so callers can pass them straight back. */
+function withIds<T extends { workerId?: string; jobId?: string }>(result: T) {
+  return { ...result, worker_id: result.workerId, job_id: result.jobId };
 }
 
 function failure(error: unknown) {
@@ -78,15 +84,29 @@ export function createServer(manager: WorkerManager, options: { progressInterval
   // --- Controller Tools ---
 
   server.registerTool("runtime_info", {
-    description: "Read build identity, live execution limits, and this server's usage protocol once at session start or after any restart. Values come from the running build, not external docs. Diagnostic only; do not poll.",
+    description: "Build, limits, providers and usage protocol. Call once per session or restart.",
     inputSchema: z.object({})
-  }, () => success({ ...manager.getRuntimeInfo(), host_warnings: manager.getHostWarnings(clientName()), instructions: manager.serverInstructions() }, "Bridge runtime identity, limits, and usage protocol."));
+  }, () => success({ ...manager.getRuntimeInfo(), providers: manager.getProviderState(), host_warnings: manager.getHostWarnings(clientName()), instructions: manager.serverInstructions() }, "Bridge runtime identity, limits, and usage protocol."));
+
+  server.registerTool("set_preferences", {
+    description: "Only on user request: save allowed providers; [] clears.",
+    inputSchema: z.object({
+      providers: z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).describe("Preferred first")
+    })
+  }, ({ providers }) => {
+    try {
+      const state = manager.setPreferences({ providers });
+      return success(state, `Active providers: ${state.active.join(", ")}.`);
+    } catch (error) {
+      return failure(error);
+    }
+  });
 
   server.registerTool("list_models", {
-    title: "List Antigravity Models",
-    description: "List supported Antigravity models with cache metadata.",
+    title: "List agy Models",
+    description: "List agy (Gemini) model ids.",
     inputSchema: z.object({
-      refresh: z.boolean().optional().describe("Bypass cache and query agy CLI directly")
+      refresh: z.boolean().optional().describe("Skip cache")
     })
   }, async ({ refresh }) => {
     try {
@@ -98,23 +118,23 @@ export function createServer(manager: WorkerManager, options: { progressInterval
   });
 
   server.registerTool("create_worker", {
-    title: "Create Antigravity Worker",
-    description: "Create an isolated Antigravity worker process with role, workspace, and optional constraints.",
+    title: "Create Worker",
+    description: "Create a persistent worker.",
     inputSchema: z.object({
-      role: roleSchema.describe("Implementer edits (accept-edits); tester reviews by instruction only (--mode plan is ignored by current agy, so it is not read-only)"),
-      workspace: z.string().min(1).describe("Workspace directory inside AGY_ALLOWED_ROOTS"),
-      required_tools: z.array(z.string().min(1).max(64)).max(16).optional().describe("Executables to preflight (presence only)"),
-      model: z.string().optional().describe("Optional model override"),
-      effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional().describe("Optional effort override"),
-      constraints: z.string().optional().describe("Optional constraints prepended to all tasks for this worker"),
-      provider: z.enum(["agy", "opencode"]).optional().describe("Default agy"),
-      resume_job_id: z.string().min(1).optional().describe("Continue the conversation of an earlier (e.g. paused) job"),
-      resume_conversation_id: z.string().min(1).optional().describe("Continue this conversation id")
+      role: roleSchema.describe("implementer edits; tester reviews (not a read-only sandbox)"),
+      workspace: z.string().min(1).describe("Directory inside the allowed roots"),
+      required_tools: z.array(z.string().min(1).max(64)).max(16).optional().describe("Executables that must exist"),
+      model: z.string().optional().describe("agy: id from list_models; claude: alias; opencode: provider/model"),
+      effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional().describe("agy/claude only"),
+      constraints: z.string().optional().describe("Prepended to every task"),
+      provider: z.enum(PROVIDERS).optional().describe("Default: first active"),
+      resume_job_id: z.string().min(1).optional().describe("Resume that job's conversation"),
+      resume_conversation_id: z.string().min(1).optional().describe("Conversation to resume")
     })
   }, async ({ role, workspace, required_tools, model, effort, constraints, provider, resume_job_id, resume_conversation_id }) => {
     try {
       const result = await manager.createWorker({ role, workspace, requiredTools: required_tools, model, effort, constraints, provider, resumeJobId: resume_job_id, resumeConversationId: resume_conversation_id });
-      return success(result, withHostWarnings(`Created worker ${result.workerId} (${result.role}) in ${result.workspace}.`));
+      return success(withIds(result), withHostWarnings(`Created worker ${result.workerId} (${result.role}) in ${result.workspace}.`));
     } catch (error) {
       return failure(error);
     }
@@ -122,19 +142,19 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("dispatch_task", {
     title: "Dispatch Task",
-    description: "Enqueue a bounded task: one coherent workstream sized to finish within the total deadline (counting first-read exploration); split multi-part batches. Pin model/effort only with IDs list_models printed. Tester reviews, implementer edits. wait: true also waits until terminal and returns the wait_task result (one controller turn per job; use when nothing runs in parallel); otherwise returns an MCP Task when negotiated, or a job ID, then call wait_task once.",
+    description: "Run one coherent task that fits the deadline; split multi-part work. wait: true returns the final result (use when nothing runs in parallel); else call wait_task once.",
     inputSchema: z.object({
-      worker_id: z.string().min(1).describe("Target worker ID"),
-      brief: z.string().min(1).describe("Task brief to enqueue"),
-      request_key: z.string().min(1).max(128).optional().describe("Stable retry key; reuse with exactly the same task/options to avoid duplicate work"),
-      wait: z.boolean().optional().describe("true: also wait until terminal and return the wait_task result (one call per job)"),
-      total_duration_seconds: z.number().positive().max(86_400).optional().describe("Deadline from dispatch including queue time; defaults to the effective maximum duration. Near the deadline the worker is asked to wrap up and hand off"),
+      worker_id: z.string().min(1).describe("Worker ID"),
+      brief: z.string().min(1).describe("Decision-complete brief (opencode: max 8000 chars)"),
+      request_key: z.string().min(1).max(128).optional().describe("Same key = retry, not new work"),
+      wait: z.boolean().optional().describe("Block until done"),
+      total_duration_seconds: z.number().positive().max(86_400).optional().describe("Total seconds incl. queue"),
       timeout_seconds: z.number().positive().max(86_400).optional()
-        .describe("Deprecated alias for inactivity_timeout_seconds"),
+        .describe("Deprecated"),
       inactivity_timeout_seconds: z.number().positive().max(86_400).optional()
-        .describe("Time without a meaningful progress event before termination; raise it for workers generating one large quiet output"),
+        .describe("Seconds without progress before kill"),
       max_duration_seconds: z.number().positive().max(86_400).optional()
-        .describe("Absolute wall-clock safety cap even while progress continues")
+        .describe("Hard cap in seconds")
     })
   }, async ({ worker_id, brief, request_key, wait, total_duration_seconds, timeout_seconds, inactivity_timeout_seconds, max_duration_seconds }, context) => {
     try {
@@ -156,7 +176,7 @@ export function createServer(manager: WorkerManager, options: { progressInterval
         const dispatchNote = result.warnings && result.warnings.length > 0 ? ` DISPATCH WARNING: ${result.warnings.join(" ")}` : "";
         return success(waited.result, withHostWarnings(`${waited.summary}${dispatchNote}`));
       }
-      return success(result, withHostWarnings(summary));
+      return success(withIds(result), withHostWarnings(summary));
     } catch (error) {
       return failure(error);
     }
@@ -164,9 +184,9 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("wait_task", {
     title: "Wait on Task",
-    description: "Wait in one pending call until the task reaches a terminal state, then return its compact result — the only normal completion evidence. Do not poll status/events and do not call inspect_task afterward on success. Host MCP tool timeout must exceed the job's total deadline.",
+    description: "Block until the job ends and return its result. Never poll. Host tool timeout must exceed the job deadline.",
     inputSchema: z.object({
-      job_id: z.string().min(1).describe("Job ID to wait for")
+      job_id: z.string().min(1).describe("Job ID")
     })
   }, async ({ job_id }, context) => {
     try {
@@ -179,19 +199,19 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("send_followup", {
     title: "Send Followup",
-    description: "Enqueue related work in the same worker conversation and return immediately, or with wait: true wait until terminal and return the wait_task result.",
+    description: "More work in the same worker conversation.",
     inputSchema: z.object({
-      worker_id: z.string().min(1).describe("Target worker ID"),
-      finding: z.string().min(1).describe("Follow-up finding or task in the existing conversation"),
-      request_key: z.string().min(1).max(128).optional().describe("Stable key for retries of this follow-up; use a new key for new work"),
-      wait: z.boolean().optional().describe("true: also wait until terminal and return the wait_task result (one call per job)"),
-      total_duration_seconds: z.number().positive().max(86_400).optional().describe("Deadline including queue time"),
+      worker_id: z.string().min(1).describe("Worker ID"),
+      finding: z.string().min(1).describe("Finding or task"),
+      request_key: z.string().min(1).max(128).optional().describe("Same key = retry, not new work"),
+      wait: z.boolean().optional().describe("Block until done"),
+      total_duration_seconds: z.number().positive().max(86_400).optional().describe("Total seconds incl. queue"),
       timeout_seconds: z.number().positive().max(86_400).optional()
-        .describe("Deprecated alias for inactivity_timeout_seconds"),
+        .describe("Deprecated"),
       inactivity_timeout_seconds: z.number().positive().max(86_400).optional()
-        .describe("Time without a meaningful progress event before termination"),
+        .describe("Seconds without progress before kill"),
       max_duration_seconds: z.number().positive().max(86_400).optional()
-        .describe("Absolute wall-clock safety cap even while progress continues")
+        .describe("Hard cap in seconds")
     })
   }, async ({ worker_id, finding, request_key, wait, total_duration_seconds, timeout_seconds, inactivity_timeout_seconds, max_duration_seconds }, context) => {
     try {
@@ -209,7 +229,7 @@ export function createServer(manager: WorkerManager, options: { progressInterval
         const waited = await waitForTerminal(result.jobId, context);
         return success(waited.result, withHostWarnings(waited.summary));
       }
-      return success(result, withHostWarnings(`Enqueued follow-up ${result.jobId} on worker ${result.workerId}.`));
+      return success(withIds(result), withHostWarnings(`Enqueued follow-up ${result.jobId} on worker ${result.workerId}.`));
     } catch (error) {
       return failure(error);
     }
@@ -217,13 +237,13 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("inspect_task", {
     title: "Inspect Task",
-    description: "Inspect a compact terminal result. Prompt and step diagnostics are opt-in to conserve caller tokens.",
+    description: "Job diagnostics, for failures only.",
     inputSchema: z.object({
-      job_id: z.string().min(1).describe("Job ID to inspect"),
-      include_prompt: z.boolean().optional().describe("Include bounded brief and effective prompt (default false)"),
-      include_steps: z.boolean().optional().describe("Include bounded step diagnostics (default false)"),
-      step_offset: z.number().int().min(0).optional().describe("0-based offset into step events (default 0)"),
-      step_limit: z.number().int().min(1).max(100).optional().describe("Maximum step events to return (default 20, max 100)")
+      job_id: z.string().min(1).describe("Job ID"),
+      include_prompt: z.boolean().optional().describe("Add brief and prompt"),
+      include_steps: z.boolean().optional().describe("Add step events"),
+      step_offset: z.number().int().min(0).optional().describe("First step (default 0)"),
+      step_limit: z.number().int().min(1).max(100).optional().describe("Default 20")
     })
   }, async ({ job_id, include_prompt, include_steps, step_offset, step_limit }) => {
     try {
@@ -239,9 +259,9 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("pause_task", {
     title: "Pause Task",
-    description: "Stop a task keeping its conversation; resume via create_worker resume_job_id. cancel_task resets it.",
+    description: "Stop a job but keep its conversation (resume: create_worker resume_job_id).",
     inputSchema: z.object({
-      job_id: z.string().min(1).describe("Job ID to pause")
+      job_id: z.string().min(1).describe("Job ID")
     })
   }, async ({ job_id }) => {
     try {
@@ -257,9 +277,9 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("cancel_task", {
     title: "Cancel Task",
-    description: "Cancel a task. Canceling an active task terminates the worker and resets its conversation. If the task is already terminal, returns its current status without mutating.",
+    description: "Cancel a job; an active one loses its conversation.",
     inputSchema: z.object({
-      job_id: z.string().min(1).describe("Job ID to cancel")
+      job_id: z.string().min(1).describe("Job ID")
     })
   }, async ({ job_id }) => {
     try {
@@ -275,9 +295,9 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("close_worker", {
     title: "Close Worker",
-    description: "Cancel all outstanding work, stop the process, and close the worker.",
+    description: "Cancel its jobs and close the worker.",
     inputSchema: z.object({
-      worker_id: z.string().min(1).describe("Worker ID to close")
+      worker_id: z.string().min(1).describe("Worker ID")
     })
   }, async ({ worker_id }) => {
     try {
@@ -290,12 +310,12 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("agy_events", {
     title: "Poll Antigravity Events",
-    description: "Human and diagnostic tool only. Poll normalized events with cursor, worker, and job filtering. Never call merely because time elapsed during a running job.",
+    description: "Diagnostics only: raw events. Do not poll.",
     inputSchema: z.object({
-      worker_id: z.string().optional().describe("Filter events by worker ID"),
-      job_id: z.string().optional().describe("Filter events by job ID"),
-      after_cursor: z.number().int().min(0).optional().describe("Filter events with cursor > after_cursor"),
-      limit: z.number().int().min(1).max(500).optional().describe("Maximum events to return (default 50)")
+      worker_id: z.string().optional().describe("Worker ID"),
+      job_id: z.string().optional().describe("Job ID"),
+      after_cursor: z.number().int().min(0).optional().describe("Only newer events"),
+      limit: z.number().int().min(1).max(500).optional().describe("Default 50")
     })
   }, ({ worker_id, job_id, after_cursor, limit }) => {
     try {
@@ -308,10 +328,10 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("overview", {
     title: "Antigravity Workers Overview",
-    description: "Per-worker recent jobs: status, progress, files, conversation id. Do not poll.",
+    description: "Recent jobs per worker. Do not poll.",
     inputSchema: z.object({
       worker_id: z.string().optional().describe("Worker ID"),
-      limit: z.number().int().min(1).max(50).optional().describe("Max jobs (default 10)")
+      limit: z.number().int().min(1).max(50).optional().describe("Default 10")
     })
   }, async ({ worker_id, limit }) => {
     try {
@@ -324,11 +344,11 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("agy_history", {
     title: "Antigravity Task History",
-    description: "List newest jobs with terminal summaries across the server lifetime and restarts.",
+    description: "Past jobs, including before restarts.",
     inputSchema: z.object({
-      worker_id: z.string().optional().describe("Filter history by worker ID"),
-      status: jobStatusSchema.optional().describe("Filter history by job status"),
-      limit: z.number().int().min(1).max(100).optional().describe("Maximum jobs to return (default 20)")
+      worker_id: z.string().optional().describe("Worker ID"),
+      status: jobStatusSchema.optional().describe("Status"),
+      limit: z.number().int().min(1).max(100).optional().describe("Default 20")
     })
   }, async ({ worker_id, status, limit }) => {
     try {
@@ -385,11 +405,11 @@ export function createServer(manager: WorkerManager, options: { progressInterval
 
   server.registerTool("open_dashboard", {
     title: "Open Antigravity Dashboard",
-    description: "Get the local dashboard URL to inspect workers, jobs, conversations, and events.",
+    description: "URL of the read-only web dashboard.",
     inputSchema: z.object({
-      worker_id: z.string().optional().describe("Optional worker ID to filter the dashboard"),
-      job_id: z.string().optional().describe("Optional job ID to focus on in the dashboard"),
-      workspace: z.string().optional().describe("Optional workspace path or project name to filter the dashboard")
+      worker_id: z.string().optional().describe("Worker ID"),
+      job_id: z.string().optional().describe("Job ID"),
+      workspace: z.string().optional().describe("Workspace or project")
     })
   }, async ({ worker_id, job_id, workspace }) => {
     try {

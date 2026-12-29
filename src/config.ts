@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSyn
 import { homedir } from "node:os";
 import path from "node:path";
 import { resolveAgyExecutable, type ResolveExecutableOptions } from "./resolve-executable.js";
+import type { ClaudePermissionMode } from "./claude-worker.js";
+import { parseProviders, type WorkerProvider } from "./providers.js";
 
 export type Role = "implementer" | "tester";
 export type Toolset = "core" | "full";
@@ -29,6 +31,18 @@ export interface BridgeConfig {
   /** Pass --auto to opencode (OPENCODE_AUTO=1). Off by default. */
   opencodeAuto?: boolean;
   opencodeAgent?: string;
+  /** Hard limit on usable providers for this host (AGY_PROVIDERS). */
+  providers?: WorkerProvider[];
+  /** Where the saved provider preference lives. */
+  preferencesFile?: string;
+  /** Native Claude Code executable; resolved from PATH when unset (CLAUDE_BIN). */
+  claudeBin?: string;
+  /** True when this bridge was started by one of its own workers (AGY_BRIDGE_WORKER). */
+  insideWorker?: boolean;
+  claudePrefixArgs?: string[];
+  claudeModel?: string;
+  claudePermissionMode?: ClaudePermissionMode;
+  claudeTesterPermissionMode?: ClaudePermissionMode;
   agent?: string;
   sandbox: boolean;
   dangerouslySkipPermissions: boolean;
@@ -43,6 +57,8 @@ export interface BridgeConfig {
   /** Append the lean working-rules/handoff contract to every job prompt (AGY_WORKER_RULES=off disables). */
   workerRules?: boolean;
   dashboardEnabled?: boolean;
+  /** Open the mini live page in the browser when the first job starts. */
+  miniAutoOpen?: boolean;
   dashboardPort?: number;
 }
 
@@ -160,6 +176,13 @@ function portNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): num
 }
 
 export type AgyMode = "accept-edits" | "auto" | "plan";
+
+/** bypassPermissions is deliberately not offered. */
+function optionalClaudeMode(raw: string | undefined, name = "CLAUDE_PERMISSION_MODE"): ClaudePermissionMode | undefined {
+  if (!raw) return undefined;
+  if (raw === "acceptEdits" || raw === "auto" || raw === "plan") return raw;
+  throw new Error(name + " must be acceptEdits, auto, or plan");
+}
 
 function optionalMode(raw: string | undefined, name: string): AgyMode | undefined {
   if (!raw) return undefined;
@@ -314,6 +337,7 @@ export function loadConfig(
   const workerRules = !["off", "false", "0"].includes(workerRulesRaw ?? "");
   const dashboardEnabled = booleanValue(env, "AGY_DASHBOARD_ENABLED", true);
   const dashboardPort = portNumber(env, "AGY_DASHBOARD_PORT", 0);
+  const miniAutoOpen = booleanValue(env, "AGY_MINI_AUTO_OPEN", true);
 
   // Precedence: AGY_ALLOWED_ROOTS env > per-user config file > user home.
   // A marketplace install's start directory is a versioned plugin cache, so
@@ -339,6 +363,14 @@ export function loadConfig(
   const opencodeBin = env.OPENCODE_BIN || undefined;
   const opencodeAuto = /^(1|true|yes|on)$/i.test(env.OPENCODE_AUTO?.trim() ?? "");
   const opencodeAgent = env.OPENCODE_AGENT || undefined;
+  const providers = parseProviders(env.AGY_PROVIDERS, "AGY_PROVIDERS");
+  const preferencesFile = env.AGY_PREFERENCES_FILE
+    ? path.resolve(env.AGY_PREFERENCES_FILE)
+    : path.join(homeDirectory, ".antigravity-bridge", "preferences.json");
+  const claudeBin = env.CLAUDE_BIN || undefined;
+  const claudeModel = env.CLAUDE_MODEL || undefined;
+  const claudePermissionMode = optionalClaudeMode(env.CLAUDE_PERMISSION_MODE?.trim());
+  const claudeTesterPermissionMode = optionalClaudeMode(env.CLAUDE_TESTER_PERMISSION_MODE?.trim(), "CLAUDE_TESTER_PERMISSION_MODE");
   const fallbackModels = (env.AGY_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
   const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
   const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
@@ -380,6 +412,13 @@ export function loadConfig(
     ...(opencodeBin ? { opencodeBin } : {}),
     ...(opencodeAuto ? { opencodeAuto } : {}),
     ...(opencodeAgent ? { opencodeAgent } : {}),
+    ...(providers ? { providers } : {}),
+    preferencesFile,
+    ...(claudeBin ? { claudeBin } : {}),
+    ...(env.AGY_BRIDGE_WORKER === "1" ? { insideWorker: true } : {}),
+    ...(claudeModel ? { claudeModel } : {}),
+    ...(claudePermissionMode ? { claudePermissionMode } : {}),
+    ...(claudeTesterPermissionMode ? { claudeTesterPermissionMode } : {}),
     sandbox,
     dangerouslySkipPermissions,
     defaultTimeoutMs,
@@ -389,6 +428,7 @@ export function loadConfig(
     maxStderrBytes,
     workerRules,
     dashboardEnabled,
-    dashboardPort
+    dashboardPort,
+    miniAutoOpen
   };
 }

@@ -2,6 +2,8 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { getDashboardHtml } from "./dashboard-assets.js";
+import { getMiniHtml } from "./mini-assets.js";
+import { toLiveJob } from "./mini-view.js";
 export const DASHBOARD_SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none';",
     "X-Content-Type-Options": "nosniff",
@@ -12,6 +14,7 @@ export const DASHBOARD_SECURITY_HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin"
 };
+const MINI_JOB_LIMIT = 8;
 export class DashboardServer {
     server;
     configuredPort;
@@ -250,6 +253,15 @@ export class DashboardServer {
                 res.end(getDashboardHtml(this.token));
                 return;
             }
+            if (subpath === "/mini") {
+                res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...DASHBOARD_SECURITY_HEADERS });
+                res.end(req.method === "HEAD" ? undefined : getMiniHtml());
+                return;
+            }
+            if (subpath === "/api/live") {
+                await this.handleLive(res);
+                return;
+            }
             if (subpath === "/api/snapshot") {
                 this.handleSnapshot(res);
                 return;
@@ -306,6 +318,12 @@ export class DashboardServer {
             const msg = err instanceof Error ? err.message : "Failed to load snapshot";
             this.sendJsonError(res, 500, msg);
         }
+    }
+    /** Read from the run files, so jobs of other bridge processes show up too. */
+    async handleLive(res) {
+        const history = await this.manager.getHistory({ limit: MINI_JOB_LIMIT });
+        const jobs = history.jobs.map((job) => toLiveJob(job, this.eventStore.readDiskJobEvents(job.job_id)));
+        this.sendJson(res, 200, { now: new Date().toISOString(), jobs });
     }
     handleJobDetail(res, jobId) {
         if (!jobId || !/^[a-zA-Z0-9_\-\.]+$/.test(jobId)) {

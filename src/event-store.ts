@@ -566,6 +566,7 @@ export class EventStore extends EventEmitter {
     max_steps?: number | undefined;
     max_turn_tokens?: number | undefined;
     conversation_id?: string | undefined;
+    provider?: string | undefined;
     timeout_kind?: "inactivity" | "max_duration" | undefined;
     budget_kind?: "steps" | "tokens" | undefined;
     last_activity_at?: string | undefined;
@@ -612,6 +613,7 @@ export class EventStore extends EventEmitter {
       let durationSeconds: number | undefined;
       let cliDurationSeconds: number | undefined;
       let conversationId: string | undefined;
+      let provider: string | undefined;
       let inactivityTimeoutSeconds: number | undefined;
       let maxDurationSeconds: number | undefined;
       let deadlineAt: string | undefined;
@@ -646,6 +648,7 @@ export class EventStore extends EventEmitter {
           if (evt.eventType === "lifecycle") {
             const state = (d.state || d.lifecycle) as string | undefined;
             if (state === "queued") {
+              if (typeof d.provider === "string") provider = d.provider;
               if (d.role === "implementer" || d.role === "tester") role = d.role;
               if (d.workspace) workspace = String(d.workspace);
               if (d.brief) brief = String(d.brief);
@@ -825,6 +828,7 @@ export class EventStore extends EventEmitter {
         ...(maxSteps !== undefined ? { max_steps: maxSteps } : {}),
         ...(maxTurnTokens !== undefined ? { max_turn_tokens: maxTurnTokens } : {}),
         ...(conversationId ? { conversation_id: conversationId } : {}),
+        ...(provider ? { provider } : {}),
         ...(timeoutKind ? { timeout_kind: timeoutKind } : {}),
         ...(budgetKind ? { budget_kind: budgetKind } : {}),
         ...(lastActivityAt ? { last_activity_at: lastActivityAt } : {}),

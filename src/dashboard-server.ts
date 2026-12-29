@@ -5,6 +5,8 @@ import type { Socket } from "node:net";
 import type { WorkerManager } from "./worker-manager.js";
 import type { EventStore, NormalizedEvent } from "./event-store.js";
 import { getDashboardHtml } from "./dashboard-assets.js";
+import { getMiniHtml } from "./mini-assets.js";
+import { toLiveJob } from "./mini-view.js";
 
 export const DASHBOARD_SECURITY_HEADERS = {
   "Content-Security-Policy":
@@ -17,6 +19,8 @@ export const DASHBOARD_SECURITY_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Resource-Policy": "same-origin"
 } as const;
+
+const MINI_JOB_LIMIT = 8;
 
 export interface DashboardServerOptions {
   manager: WorkerManager;
@@ -285,6 +289,17 @@ export class DashboardServer {
         return;
       }
 
+      if (subpath === "/mini") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...DASHBOARD_SECURITY_HEADERS });
+        res.end(req.method === "HEAD" ? undefined : getMiniHtml());
+        return;
+      }
+
+      if (subpath === "/api/live") {
+        await this.handleLive(res);
+        return;
+      }
+
       if (subpath === "/api/snapshot") {
         this.handleSnapshot(res);
         return;
@@ -347,6 +362,13 @@ export class DashboardServer {
       const msg = err instanceof Error ? err.message : "Failed to load snapshot";
       this.sendJsonError(res, 500, msg);
     }
+  }
+
+  /** Read from the run files, so jobs of other bridge processes show up too. */
+  private async handleLive(res: http.ServerResponse): Promise<void> {
+    const history = await this.manager.getHistory({ limit: MINI_JOB_LIMIT });
+    const jobs = history.jobs.map((job) => toLiveJob(job, this.eventStore.readDiskJobEvents(job.job_id)));
+    this.sendJson(res, 200, { now: new Date().toISOString(), jobs });
   }
 
   private handleJobDetail(res: http.ServerResponse, jobId: string): void {

@@ -15,7 +15,8 @@ Object.assign(env, {
   AGY_BASE_ARGS_JSON: JSON.stringify([fixture]),
   AGY_ALLOWED_ROOTS: root,
   AGY_DEFAULT_INACTIVITY_TIMEOUT_SECONDS: "5",
-  AGY_RUNS_DIR: runsDir
+  AGY_RUNS_DIR: runsDir,
+  AGY_MINI_AUTO_OPEN: "false"
 });
 
 const transport = new StdioClientTransport({

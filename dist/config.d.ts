@@ -1,3 +1,5 @@
+import type { ClaudePermissionMode } from "./claude-worker.js";
+import { type WorkerProvider } from "./providers.js";
 export type Role = "implementer" | "tester";
 export type Toolset = "core" | "full";
 export interface BridgeConfig {
@@ -23,6 +25,18 @@ export interface BridgeConfig {
     /** Pass --auto to opencode (OPENCODE_AUTO=1). Off by default. */
     opencodeAuto?: boolean;
     opencodeAgent?: string;
+    /** Hard limit on usable providers for this host (AGY_PROVIDERS). */
+    providers?: WorkerProvider[];
+    /** Where the saved provider preference lives. */
+    preferencesFile?: string;
+    /** Native Claude Code executable; resolved from PATH when unset (CLAUDE_BIN). */
+    claudeBin?: string;
+    /** True when this bridge was started by one of its own workers (AGY_BRIDGE_WORKER). */
+    insideWorker?: boolean;
+    claudePrefixArgs?: string[];
+    claudeModel?: string;
+    claudePermissionMode?: ClaudePermissionMode;
+    claudeTesterPermissionMode?: ClaudePermissionMode;
     agent?: string;
     sandbox: boolean;
     dangerouslySkipPermissions: boolean;
@@ -37,6 +51,8 @@ export interface BridgeConfig {
     /** Append the lean working-rules/handoff contract to every job prompt (AGY_WORKER_RULES=off disables). */
     workerRules?: boolean;
     dashboardEnabled?: boolean;
+    /** Open the mini live page in the browser when the first job starts. */
+    miniAutoOpen?: boolean;
     dashboardPort?: number;
 }
 export declare function resolveDefaultRunsDir(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, homeDirectory?: string): string;

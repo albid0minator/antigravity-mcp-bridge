@@ -1,4 +1,5 @@
 import { type AgyUsage, type DelegationResult } from "./agy-protocol.js";
+import { type ProviderState, type WorkerProvider } from "./providers.js";
 import { type BudgetKind, type TimeoutKind, type WorkerStatus } from "./agy-worker.js";
 import { type BridgeConfig, type Role } from "./config.js";
 import { type CleanJobsOptions, type CleanJobsResult, type JobHistorySummary, type NormalizedEvent } from "./event-store.js";
@@ -18,7 +19,7 @@ export interface DispatchTaskResult {
     /** Advisory: present when the brief looks like multiple bundled workstreams. */
     warnings?: string[];
 }
-export type WorkerProvider = "agy" | "opencode";
+export type { WorkerProvider };
 export interface CreateWorkerOptions {
     requiredTools?: string[] | undefined;
     role: Role;
@@ -171,15 +172,24 @@ export declare class WorkerManager {
     private requestHistory?;
     private readonly eventStore;
     private readonly modelCatalog;
+    getProviderState(): ProviderState;
+    /** Remember which providers to use; an empty list clears the choice. */
+    setPreferences({ providers }: {
+        providers: WorkerProvider[];
+    }): ProviderState;
+    private refuseNestedDelegation;
     private modeFor;
     private readonly runsDir;
     private readonly fallbackRunsDirs;
     private dashboardServer?;
+    private miniOpened;
+    private readonly openUrl;
     private workerCounter;
     private jobCounter;
     constructor(config: BridgeConfig, prefixArgs?: string[], options?: {
         runsDir?: string | undefined;
         fallbackRunsDirs?: string[] | undefined;
+        openUrl?: ((url: string) => void) | undefined;
     });
     getRunsDir(): string;
     getFallbackRunsDirs(): string[];
@@ -245,6 +255,7 @@ export declare class WorkerManager {
     private jobWarnings;
     private compactInspection;
     private elapsedSeconds;
+    private providerOfJob;
     /** Conversation id to resume, from an explicit id or from a live/persisted job. Throws when it cannot be found. */
     private resolveResumeConversation;
     /**
@@ -314,6 +325,7 @@ export declare class WorkerManager {
         jobId?: string | undefined;
         workspace?: string | undefined;
     }): Promise<string | undefined>;
+    private openMiniPageOnce;
     getDashboardServer(): DashboardServer | undefined;
     deleteJob(jobId: string): Promise<{
         success: boolean;

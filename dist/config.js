@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "n
 import { homedir } from "node:os";
 import path from "node:path";
 import { resolveAgyExecutable } from "./resolve-executable.js";
+import { parseProviders } from "./providers.js";
 export function resolveDefaultRunsDir(env = process.env, platform = process.platform, homeDirectory = homedir()) {
     if (platform === "win32") {
         const localAppData = env.LOCALAPPDATA?.trim();
@@ -102,6 +103,14 @@ function portNumber(env, name, fallback) {
         throw new Error(`${name} must be an integer between 0 and 65535`);
     }
     return value;
+}
+/** bypassPermissions is deliberately not offered. */
+function optionalClaudeMode(raw, name = "CLAUDE_PERMISSION_MODE") {
+    if (!raw)
+        return undefined;
+    if (raw === "acceptEdits" || raw === "auto" || raw === "plan")
+        return raw;
+    throw new Error(name + " must be acceptEdits, auto, or plan");
 }
 function optionalMode(raw, name) {
     if (!raw)
@@ -228,6 +237,7 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
     const workerRules = !["off", "false", "0"].includes(workerRulesRaw ?? "");
     const dashboardEnabled = booleanValue(env, "AGY_DASHBOARD_ENABLED", true);
     const dashboardPort = portNumber(env, "AGY_DASHBOARD_PORT", 0);
+    const miniAutoOpen = booleanValue(env, "AGY_MINI_AUTO_OPEN", true);
     // Precedence: AGY_ALLOWED_ROOTS env > per-user config file > user home.
     // A marketplace install's start directory is a versioned plugin cache, so
     // it is never a useful default; the user home keeps workers inside the
@@ -252,6 +262,14 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
     const opencodeBin = env.OPENCODE_BIN || undefined;
     const opencodeAuto = /^(1|true|yes|on)$/i.test(env.OPENCODE_AUTO?.trim() ?? "");
     const opencodeAgent = env.OPENCODE_AGENT || undefined;
+    const providers = parseProviders(env.AGY_PROVIDERS, "AGY_PROVIDERS");
+    const preferencesFile = env.AGY_PREFERENCES_FILE
+        ? path.resolve(env.AGY_PREFERENCES_FILE)
+        : path.join(homeDirectory, ".antigravity-bridge", "preferences.json");
+    const claudeBin = env.CLAUDE_BIN || undefined;
+    const claudeModel = env.CLAUDE_MODEL || undefined;
+    const claudePermissionMode = optionalClaudeMode(env.CLAUDE_PERMISSION_MODE?.trim());
+    const claudeTesterPermissionMode = optionalClaudeMode(env.CLAUDE_TESTER_PERMISSION_MODE?.trim(), "CLAUDE_TESTER_PERMISSION_MODE");
     const fallbackModels = (env.AGY_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
     const implementerMode = optionalMode(env.AGY_IMPLEMENTER_MODE?.trim(), "AGY_IMPLEMENTER_MODE");
     const testerMode = optionalMode(env.AGY_TESTER_MODE?.trim(), "AGY_TESTER_MODE");
@@ -297,6 +315,13 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
         ...(opencodeBin ? { opencodeBin } : {}),
         ...(opencodeAuto ? { opencodeAuto } : {}),
         ...(opencodeAgent ? { opencodeAgent } : {}),
+        ...(providers ? { providers } : {}),
+        preferencesFile,
+        ...(claudeBin ? { claudeBin } : {}),
+        ...(env.AGY_BRIDGE_WORKER === "1" ? { insideWorker: true } : {}),
+        ...(claudeModel ? { claudeModel } : {}),
+        ...(claudePermissionMode ? { claudePermissionMode } : {}),
+        ...(claudeTesterPermissionMode ? { claudeTesterPermissionMode } : {}),
         sandbox,
         dangerouslySkipPermissions,
         defaultTimeoutMs,
@@ -306,7 +331,8 @@ export function loadConfig(env = process.env, startDirectory = process.cwd(), op
         maxStderrBytes,
         workerRules,
         dashboardEnabled,
-        dashboardPort
+        dashboardPort,
+        miniAutoOpen
     };
 }
 //# sourceMappingURL=config.js.map

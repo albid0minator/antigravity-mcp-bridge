@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import readline from "node:readline";
 import { parseAgyEvent } from "./agy-protocol.js";
 import { terminateProcessTree } from "./process-tree.js";
+import { workerEnv } from "./providers.js";
 export class AgyTimeoutError extends Error {
     timeoutKind;
     constructor(kind, milliseconds) {
@@ -232,6 +233,7 @@ export class AgyWorker {
             args.push("--dangerously-skip-permissions");
         const child = spawn(this.options.executable, args, {
             cwd: this.options.cwd,
+            env: workerEnv(),
             shell: false,
             windowsHide: true,
             detached: process.platform !== "win32",

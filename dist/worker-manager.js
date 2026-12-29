@@ -1,12 +1,16 @@
 import { createHash, randomInt } from "node:crypto";
 import path from "node:path";
 import { normalizeDeniedAction } from "./agy-protocol.js";
+import { ClaudeWorker } from "./claude-worker.js";
+import { applyEffortToModel, providerState, savePreference } from "./providers.js";
+import { resolveClaudeExecutable } from "./resolve-executable.js";
 import { OpenCodeWorker, resolveOpenCodeExecutable } from "./opencode-worker.js";
 import { AgyBudgetError, AgyTimeoutError, AgyWorker } from "./agy-worker.js";
 import { resolveAllowedWorkspace, resolveCandidateRunsDirs, resolveDefaultRunsDir } from "./config.js";
 import { boundStepEvent, boundText, EventStore } from "./event-store.js";
 import { ModelCatalog } from "./model-catalog.js";
 import { DashboardServer } from "./dashboard-server.js";
+import { openInBrowser } from "./open-url.js";
 import { checkRequiredTools } from "./preflight.js";
 import { runtimeInfo } from "./runtime-info.js";
 import { hostWarnings } from "./host-check.js";
@@ -25,6 +29,19 @@ export class WorkerManager {
     requestHistory;
     eventStore;
     modelCatalog;
+    getProviderState() {
+        return providerState(this.config.providers, this.config.preferencesFile);
+    }
+    /** Remember which providers to use; an empty list clears the choice. */
+    setPreferences({ providers }) {
+        if (!this.config.preferencesFile)
+            throw new Error("No preferences file is configured");
+        return savePreference(this.config.providers, this.config.preferencesFile, providers);
+    }
+    refuseNestedDelegation() {
+        if (this.config.insideWorker)
+            throw new Error("This agent is running inside a bridge worker; do the task yourself instead of delegating it.");
+    }
     modeFor(role) {
         return role === "tester"
             ? (this.config.testerMode ?? "plan")
@@ -33,6 +50,8 @@ export class WorkerManager {
     runsDir;
     fallbackRunsDirs;
     dashboardServer;
+    miniOpened = false;
+    openUrl;
     // Random numeric seeds retain the public ID format while preventing separate
     // MCP processes from generating the same IDs in a shared runs directory.
     workerCounter = randomInt(1, 1_000_000_000);
@@ -40,6 +59,7 @@ export class WorkerManager {
     constructor(config, prefixArgs = config.baseArgs ?? [], options) {
         this.config = config;
         this.prefixArgs = prefixArgs;
+        this.openUrl = options?.openUrl ?? openInBrowser;
         const explicitRunsDir = options?.runsDir || config.runsDir;
         if (explicitRunsDir) {
             this.runsDir = explicitRunsDir;
@@ -92,46 +112,73 @@ export class WorkerManager {
     serverInstructions() {
         const info = runtimeInfo(this.config);
         return [
-            "You are the controller for Antigravity CLI workers managed by this bridge.",
-            "This server defines its own usage protocol; follow it instead of any remembered or externally documented procedure.",
+            "You control worker agents through this bridge. Follow these rules over any remembered procedure.",
+            "",
+            "PROVIDERS (create_worker provider)",
+            `- Active: ${this.getProviderState().active.join(", ")}. agy = Gemini (Antigravity), claude = Claude Code (costs Claude quota), opencode = OpenCode (without model it uses the OpenCode default).`,
+            "- set_preferences only when the user asks to restrict providers.",
             "",
             "WORKFLOW",
-            "1. list_models (refresh: true) before pinning any non-default model or effort on create_worker; pass only IDs that command printed.",
-            "2. create_worker once per role (implementer edits; tester reviews by instruction only: --mode plan is ignored by current agy, so it is not a read-only sandbox). One worker per role; resume it for related work.",
-            "3. dispatch_task with a decision-complete brief and wait: true when you have nothing else to do meanwhile (one controller turn per job instead of two). Each job costs controller turns, so batch one coherent workstream per job instead of many micro-jobs; if a dispatch warning says the brief bundles workstreams, split it. Do not send follow-ups to a worker whose job is still running unless you intend to queue them.",
-            "4. Without wait: true, call wait_task once per job; it stays pending until terminal. Never poll status or events. Host tool timeout must exceed the job deadline.",
-            "5. Accept a terminal result only when status is succeeded, the response is non-empty, required verification actually ran, and every `warnings` entry was reviewed (denied actions, no file changed, tester edits). Check `tool_activity` (files_changed, commands_run) against the claimed work.",
-            "6. inspect_task / agy_events only for failure diagnostics, not after a successful wait.",
+            "1. Set model/effort only if needed; agy ids come from list_models.",
+            "2. One worker per role, reused for related work. Implementer edits, tester reviews.",
+            "3. dispatch_task with one decision-complete workstream; wait: true unless running jobs in parallel, else wait_task once. Never poll.",
+            "4. Accept only if succeeded, non-empty, verification really ran and every warning is checked against tool_activity and the files.",
             "",
-            `LIMITS (live from this build; do not assume other values)`,
-            `- Allowed workspace roots: ${info.allowed_roots.join(path.delimiter)}. Workers may only run inside these; a rejected workspace names the fix.`,
-            `- Inactivity timeout: ${info.inactivity_seconds}s without a meaningful progress event terminates the turn.`,
-            `- Total deadline: ${info.maximum_turn_seconds}s default per job (dispatch total_duration_seconds may lower it). ${info.maximum_turn_seconds <= 600 ? "Keep briefs to 1-2 focused file edits." : "Near the deadline the bridge asks the worker to wrap up (FINISH_NOW); a result returned in that grace window is a normal handoff."}`,
-            ...(info.steps_budget !== null ? [`- Step budget: ${info.steps_budget} steps per turn.`] : []),
-            ...(info.observed_token_budget !== null ? [`- Observed token budget: ${info.observed_token_budget} per turn.`] : []),
+            "LIMITS",
+            `- Workspace roots: ${info.allowed_roots.join(path.delimiter)}.`,
+            `- Inactivity timeout ${info.inactivity_seconds}s; job deadline ${info.maximum_turn_seconds}s (total_duration_seconds lowers it).${info.maximum_turn_seconds <= 600 ? " Keep briefs to 1-2 file edits." : ""}`,
+            ...(info.steps_budget !== null ? [`- Step budget: ${info.steps_budget} per turn.`] : []),
+            ...(info.observed_token_budget !== null ? [`- Token budget: ${info.observed_token_budget} per turn.`] : []),
             "",
-            "FAILURE HANDLING",
-            "- max_duration timeout: the brief did not fit. Do not re-dispatch it or escalate timeouts; resume the same worker with a small inventory-and-finish brief for the remaining delta only.",
-            "- inactivity timeout: retry on the SAME worker with a higher inactivity_timeout_seconds instead of creating a new worker or restarting from scratch.",
-            "- Service-side 503/eligibility errors: BLOCKED for that worker, not a retry signal. Report or switch model once; do not loop.",
-            "- ORPHANED_JOB (left over from a previous bridge session): its process is dead. Inspect the partial diff and dispatch a new bounded job under a new request key.",
-            "- A timeout preserves the worker conversation: check the workspace diff before writing any salvage brief.",
-            "",
-            "RECOVERY",
-            "- agy_history recovers job summaries after a restart; inspect_task the persisted job for detail.",
-            "- cancel_task obsolete jobs (cancelling an active turn resets that conversation); close_worker when the checkpoint is accepted."
+            "FAILURES",
+            "- max_duration: resume the same worker with a small brief for what is left; do not re-dispatch or raise timeouts.",
+            "- inactivity: retry on the same worker with a higher inactivity_timeout_seconds.",
+            "- 503/eligibility: switch model once or report; no loop.",
+            "- ORPHANED_JOB: check the diff, dispatch a new job with a new request_key.",
+            "- After any timeout check the workspace first. After a restart use agy_history, then inspect_task."
         ].join("\n");
     }
     async createWorker(options) {
+        this.refuseNestedDelegation();
         const workspace = resolveAllowedWorkspace(options.workspace, this.config.allowedRoots);
         checkRequiredTools(options.requiredTools ?? []);
-        const provider = options.provider ?? "agy";
+        const { active } = this.getProviderState();
+        const resumedProvider = options.resumeJobId ? this.providerOfJob(options.resumeJobId) : undefined;
+        if (options.provider && resumedProvider && options.provider !== resumedProvider) {
+            throw new Error(`This conversation belongs to ${resumedProvider}; create the worker with provider ${resumedProvider}.`);
+        }
+        const provider = options.provider ?? resumedProvider ?? active[0] ?? "agy";
+        if (!active.includes(provider)) {
+            throw new Error(`Provider ${provider} is not allowed here; use one of: ${active.join(", ")} (see set_preferences and AGY_PROVIDERS).`);
+        }
         const resumeConversationId = this.resolveResumeConversation(options, provider);
         this.workerCounter += 1;
         const workerId = `worker-${options.role}-${Date.now()}-${this.workerCounter}`;
-        const effectiveEffort = options.effort ?? this.config.effort;
+        // AGY_MODEL and AGY_EFFORT describe agy only; other providers take their own.
+        const pinned = provider === "agy"
+            ? applyEffortToModel(options.model ?? this.config.model, options.effort ?? this.config.effort)
+            : { model: options.model ?? (provider === "claude" ? this.config.claudeModel : undefined), effort: provider === "claude" ? options.effort : undefined };
         const raw = (event) => { this.handleRawWorkerEvent(workerId, event); };
-        const agyWorker = provider === "opencode" ? new OpenCodeWorker({
+        const agyWorker = provider === "claude" ? new ClaudeWorker({
+            role: options.role,
+            cwd: workspace,
+            executable: this.config.claudeBin ?? resolveClaudeExecutable(),
+            ...(this.config.claudePrefixArgs ? { prefixArgs: this.config.claudePrefixArgs } : {}),
+            model: pinned.model,
+            effort: pinned.effort,
+            // CLAUDE_PERMISSION_MODE raises the implementer only; the tester needs its own opt-in.
+            permissionMode: options.role === "tester"
+                ? (this.config.claudeTesterPermissionMode ?? "plan")
+                : (this.config.claudePermissionMode ?? "acceptEdits"),
+            ...(this.config.addDirs?.length ? { addDirs: this.config.addDirs } : {}),
+            ...(resumeConversationId ? { conversationId: resumeConversationId } : {}),
+            defaultTimeoutMs: this.config.defaultTimeoutMs,
+            ...(this.config.maxTurnTimeoutMs ? { defaultMaxTurnMs: this.config.maxTurnTimeoutMs } : {}),
+            ...(this.config.maxSteps ? { defaultMaxSteps: this.config.maxSteps } : {}),
+            ...(this.config.maxTurnTokens ? { defaultMaxTokens: this.config.maxTurnTokens } : {}),
+            maxStderrBytes: this.config.maxStderrBytes,
+            onRawEvent: raw
+        }) : provider === "opencode" ? new OpenCodeWorker({
             role: options.role,
             cwd: workspace,
             executable: this.config.opencodeBin ?? resolveOpenCodeExecutable(),
@@ -155,8 +202,8 @@ export class WorkerManager {
             prefixArgs: this.prefixArgs,
             mode: this.modeFor(options.role),
             ...(this.config.fallbackModels?.length ? { fallbackModels: this.config.fallbackModels } : {}),
-            model: options.model ?? this.config.model,
-            effort: effectiveEffort,
+            model: pinned.model,
+            effort: pinned.effort,
             ...(resumeConversationId ? { conversationId: resumeConversationId } : {}),
             ...(this.config.agent ? { agent: this.config.agent } : {}),
             sandbox: this.config.sandbox,
@@ -174,8 +221,8 @@ export class WorkerManager {
             workerId,
             role: options.role,
             workspace,
-            model: options.model ?? this.config.model,
-            effort: effectiveEffort,
+            model: pinned.model,
+            effort: pinned.effort,
             constraints: options.constraints,
             provider,
             status: "idle",
@@ -629,13 +676,18 @@ export class WorkerManager {
         const endMs = finishedAt ? Date.parse(finishedAt) : Date.now();
         return Math.max(0, (endMs - Date.parse(startedAt)) / 1_000);
     }
+    providerOfJob(jobId) {
+        const live = this.jobs.get(jobId);
+        const worker = live ? this.explicitWorkers.get(live.workerId) : undefined;
+        return worker?.provider ?? this.eventStore.readDiskJob(jobId)?.provider;
+    }
     /** Conversation id to resume, from an explicit id or from a live/persisted job. Throws when it cannot be found. */
     resolveResumeConversation(options, provider = "agy") {
         const checked = (id) => {
             const isOpenCodeSession = id.startsWith("ses_");
             if (provider === "opencode" && !isOpenCodeSession)
                 throw new Error("This conversation belongs to agy, not opencode; create the worker with provider agy.");
-            if (provider === "agy" && isOpenCodeSession)
+            if (provider !== "opencode" && isOpenCodeSession)
                 throw new Error("This conversation belongs to opencode; create the worker with provider opencode.");
             return id;
         };
@@ -964,6 +1016,17 @@ export class WorkerManager {
         }
         return this.dashboardServer.getUrl(options);
     }
+    openMiniPageOnce() {
+        if (this.miniOpened || this.config.miniAutoOpen !== true || this.config.dashboardEnabled === false)
+            return;
+        this.miniOpened = true;
+        void this.getDashboardUrl()
+            .then((url) => { if (url)
+            this.openUrl(`${url}mini`); })
+            .catch((error) => {
+            console.error(`[antigravity-mcp-bridge] could not open the mini page: ${error instanceof Error ? error.message : String(error)}`);
+        });
+    }
     getDashboardServer() {
         return this.dashboardServer;
     }
@@ -1014,6 +1077,11 @@ export class WorkerManager {
     }
     // --- Compatibility methods ---
     async delegate(role, task, cwd, timeoutSeconds, maxDurationSeconds) {
+        this.refuseNestedDelegation();
+        // The legacy agy_* tools always run agy.
+        const { active } = this.getProviderState();
+        if (!active.includes("agy"))
+            throw new Error(`Provider agy is not allowed here; use create_worker with one of: ${active.join(", ")}.`);
         const workspace = resolveAllowedWorkspace(cwd, this.config.allowedRoots);
         let worker = this.implicitWorkers.get(role);
         if (worker && worker.status().cwd !== workspace) {
@@ -1234,6 +1302,7 @@ export class WorkerManager {
                 started_at: nextJob.startedAt
             }
         });
+        this.openMiniPageOnce();
         (async () => {
             try {
                 const result = nextJob.timeoutMs === undefined && nextJob.maxDurationMs === undefined

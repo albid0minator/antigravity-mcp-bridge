@@ -4,6 +4,7 @@ import type { AgyEvent, AgyTerminalResult, DelegationResult } from "./agy-protoc
 import { parseAgyEvent } from "./agy-protocol.js";
 import type { Role } from "./config.js";
 import { terminateProcessTree } from "./process-tree.js";
+import { workerEnv } from "./providers.js";
 
 export type AgyWorkerRawEvent =
   | { type: "init"; conversationId?: string | undefined; init?: { cwd?: string | undefined; tools?: string[] | undefined } | undefined }
@@ -312,6 +313,7 @@ export class AgyWorker {
 
     const child = spawn(this.options.executable, args, {
       cwd: this.options.cwd,
+      env: workerEnv(),
       shell: false,
       windowsHide: true,
       detached: process.platform !== "win32",

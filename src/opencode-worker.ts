@@ -6,6 +6,7 @@ import type { AgyTerminalResult, AgyUsage, DelegationResult } from "./agy-protoc
 import { AgyBudgetError, AgyTimeoutError, type AgyWorkerRawEvent, type DelegationTimeouts, type WorkerStatus } from "./agy-worker.js";
 import type { Role } from "./config.js";
 import { terminateProcessTree } from "./process-tree.js";
+import { workerEnv } from "./providers.js";
 
 /** The worker surface the manager relies on; implemented by AgyWorker and OpenCodeWorker. */
 export interface BridgeWorker {
@@ -234,7 +235,7 @@ export class OpenCodeWorker implements BridgeWorker {
       const child = spawn(this.options.executable, this.buildArgs(task), {
         cwd: this.options.cwd,
         // opencode takes its project directory from PWD, not from the process cwd; an inherited PWD would silently redirect the worker.
-        env: { ...process.env, PWD: this.options.cwd },
+        env: { ...workerEnv(), PWD: this.options.cwd },
         shell: false,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"]

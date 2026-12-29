@@ -472,6 +472,7 @@ export class EventStore extends EventEmitter {
             let durationSeconds;
             let cliDurationSeconds;
             let conversationId;
+            let provider;
             let inactivityTimeoutSeconds;
             let maxDurationSeconds;
             let deadlineAt;
@@ -500,6 +501,8 @@ export class EventStore extends EventEmitter {
                     if (evt.eventType === "lifecycle") {
                         const state = (d.state || d.lifecycle);
                         if (state === "queued") {
+                            if (typeof d.provider === "string")
+                                provider = d.provider;
                             if (d.role === "implementer" || d.role === "tester")
                                 role = d.role;
                             if (d.workspace)
@@ -722,6 +725,7 @@ export class EventStore extends EventEmitter {
                 ...(maxSteps !== undefined ? { max_steps: maxSteps } : {}),
                 ...(maxTurnTokens !== undefined ? { max_turn_tokens: maxTurnTokens } : {}),
                 ...(conversationId ? { conversation_id: conversationId } : {}),
+                ...(provider ? { provider } : {}),
                 ...(timeoutKind ? { timeout_kind: timeoutKind } : {}),
                 ...(budgetKind ? { budget_kind: budgetKind } : {}),
                 ...(lastActivityAt ? { last_activity_at: lastActivityAt } : {}),

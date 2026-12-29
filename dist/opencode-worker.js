@@ -4,6 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { AgyBudgetError, AgyTimeoutError } from "./agy-worker.js";
 import { terminateProcessTree } from "./process-tree.js";
+import { workerEnv } from "./providers.js";
 /** Longest brief passed on the command line; Windows caps the whole command line near 32k characters. */
 export const OPENCODE_MAX_BRIEF_CHARS = 8_000;
 const MAX_TOOL_OUTPUT_CHARS = 2_000;
@@ -172,7 +173,7 @@ export class OpenCodeWorker {
             const child = spawn(this.options.executable, this.buildArgs(task), {
                 cwd: this.options.cwd,
                 // opencode takes its project directory from PWD, not from the process cwd; an inherited PWD would silently redirect the worker.
-                env: { ...process.env, PWD: this.options.cwd },
+                env: { ...workerEnv(), PWD: this.options.cwd },
                 shell: false,
                 windowsHide: true,
                 stdio: ["ignore", "pipe", "pipe"]

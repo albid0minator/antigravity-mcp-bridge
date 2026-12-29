@@ -292,7 +292,7 @@ describe("toolset", () => {
   it("registers only the core tools by default and keeps recovery and dashboard tools visible", async () => {
     const client = await connect(makeManager());
     const names = (await client.listTools()).tools.map((tool) => tool.name);
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(15);
     for (const hidden of HIDDEN_IN_CORE) expect(names).not.toContain(hidden);
     for (const kept of ["agy_history", "overview", "pause_task", "agy_events", "open_dashboard", "dispatch_task", "wait_task"]) expect(names).toContain(kept);
 
@@ -309,7 +309,7 @@ describe("toolset", () => {
   it("registers every tool in full mode", async () => {
     const client = await connect(makeManager({ toolset: "full" }));
     const names = (await client.listTools()).tools.map((tool) => tool.name);
-    expect(names).toHaveLength(20);
+    expect(names).toHaveLength(21);
     for (const hidden of HIDDEN_IN_CORE) expect(names).toContain(hidden);
     const info = (await client.callTool({ name: "runtime_info", arguments: {} })).structuredContent as { toolset: string };
     expect(info.toolset).toBe("full");
@@ -336,8 +336,8 @@ describe("toolset", () => {
 
 describe("controller context budget", () => {
   // Budgets are the measured size after the token-efficiency work plus ~10%.
-  const TOOL_CHARS_BUDGET = 9_300; // core toolset (measured 8,413)
-  const INSTRUCTIONS_BUDGET = 3_300;
+  const TOOL_CHARS_BUDGET = 7_300; // core toolset (measured 8,413)
+  const INSTRUCTIONS_BUDGET = 1_800;
   const PAYLOAD_BUDGET = 4_000;
 
   it("keeps tools/list and server instructions within budget", async () => {
@@ -357,5 +357,16 @@ describe("controller context budget", () => {
     const structured = res.structuredContent as { caller_payload_chars: number; result: string };
     expect(structured.result).toHaveLength(1000);
     expect(structured.caller_payload_chars, `terminal payload chars=${structured.caller_payload_chars} (budget ${PAYLOAD_BUDGET})`).toBeLessThanOrEqual(PAYLOAD_BUDGET);
+  });
+});
+
+describe("tool result ids", () => {
+  it("returns ids under the same names the other tools accept", async () => {
+    const client = await connect(makeManager());
+    const created = (await client.callTool({ name: "create_worker", arguments: { role: "implementer", workspace: process.cwd(), provider: "agy" } })).structuredContent as Record<string, string>;
+    expect(created.worker_id).toBe(created.workerId);
+    const job = (await client.callTool({ name: "dispatch_task", arguments: { worker_id: created.worker_id, brief: "hello" } })).structuredContent as Record<string, string>;
+    expect(job.job_id).toBeTruthy();
+    expect(job.worker_id).toBe(created.worker_id);
   });
 });

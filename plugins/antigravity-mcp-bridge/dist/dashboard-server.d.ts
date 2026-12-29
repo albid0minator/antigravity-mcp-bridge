@@ -45,6 +45,8 @@ export declare class DashboardServer {
     private sendJson;
     private handleRequest;
     private handleSnapshot;
+    /** Read from the run files, so jobs of other bridge processes show up too. */
+    private handleLive;
     private handleJobDetail;
     private handleDeleteJob;
     private handleClean;

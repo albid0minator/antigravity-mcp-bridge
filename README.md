@@ -136,11 +136,26 @@ Most installs need only `allowed_roots` (above). Everything else is optional and
 | `AGY_BIN` | auto-discovered | `agy` executable name or path. |
 | `AGY_MAX_TURN_SECONDS` | `1800` | Absolute per-job wall-clock cap. |
 | `AGY_DEFAULT_INACTIVITY_TIMEOUT_SECONDS` | `300` | Stop a worker after this long without progress. |
-| `AGY_MODEL` / `AGY_EFFORT` | unset | Pin a model or effort for all workers. |
+| `AGY_MODEL` / `AGY_EFFORT` | unset | Pin a model or effort for all `agy` workers. |
+| `AGY_PROVIDERS` | all | Hard limit on usable providers for this host, e.g. `agy,claude`. |
+| `CLAUDE_MODEL` / `CLAUDE_BIN` | Claude Code default / from `PATH` | Model and executable for `claude` workers. |
+| `CLAUDE_PERMISSION_MODE` / `CLAUDE_TESTER_PERMISSION_MODE` | `acceptEdits` / `plan` | `acceptEdits`, `auto` or `plan`, for the `claude` implementer and tester. |
 | `AGY_RUNS_DIR` | per-user state dir | Where NDJSON run history is stored. |
 | `AGY_DASHBOARD_ENABLED` | `true` | Local read-only dashboard. |
+| `AGY_MINI_AUTO_OPEN` | `true` | Open the mini live view (`<dashboard URL>mini`: running jobs, current tool, output, reasoning when the provider sends it, silence timer) in the browser on the first job of each bridge process. |
 
 **Where to set them:** in your MCP server entry (`env` block of the plugin's `.mcp.json` for Codex or `.mcp.claude.json` for Claude Code, or the host's MCP config for manual registrations). The server does not load `.env` files. Full list with validation rules: [docs/advanced.md](docs/advanced.md#configuration-reference).
+
+## Providers
+
+`create_worker` can use `agy` (Antigravity), `opencode` or `claude` (Claude Code). Two settings restrict the choice:
+
+- `AGY_PROVIDERS` in a host's MCP config is a hard limit. Use it when the host is itself one of the providers: give OpenCode `agy,claude` so it never delegates to itself.
+- The `set_preferences` tool saves a preference ("use only Gemini") in `~/.antigravity-bridge/preferences.json`. It is shared by all hosts and can only narrow their limit.
+
+Workers cannot delegate further: every worker process is marked, and a bridge started from inside one refuses to create workers. `claude` workers also start with `--strict-mcp-config`.
+
+An `opencode` worker uses your OpenCode default agent; set `OPENCODE_AGENT` if that agent has no file or shell tools.
 
 ## Host configuration
 
