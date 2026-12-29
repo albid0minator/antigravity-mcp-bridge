@@ -1,15 +1,15 @@
 {
   "name": "antigravity-mcp-bridge",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local MCP bridge for coordinating persistent Antigravity CLI workers",
   "license": "MIT",
-  "homepage": "https://github.com/Daniiislo/antigravity-mcp-bridge#readme",
+  "homepage": "https://github.com/albid0minator/antigravity-mcp-bridge#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Daniiislo/antigravity-mcp-bridge.git"
+    "url": "git+https://github.com/albid0minator/antigravity-mcp-bridge.git"
   },
   "bugs": {
-    "url": "https://github.com/Daniiislo/antigravity-mcp-bridge/issues"
+    "url": "https://github.com/albid0minator/antigravity-mcp-bridge/issues"
   },
   "type": "module",
   "engines": {

@@ -1,18 +1,18 @@
 {
   "name": "antigravity-bridge",
   "owner": {
-    "name": "Daniiislo"
+    "name": "albid0minator"
   },
   "metadata": {
     "description": "Antigravity MCP Bridge — coordinate persistent Antigravity CLI workers",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "plugins": [
     {
       "name": "antigravity-mcp-bridge",
       "source": "./plugins/antigravity-mcp-bridge",
       "description": "MCP server that lets Claude Code coordinate persistent Antigravity CLI workers as implementers and testers.",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "category": "Developer Tools"
     }
   ]

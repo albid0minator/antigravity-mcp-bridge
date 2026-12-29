@@ -1,25 +1,25 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "antigravity-mcp-bridge",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local MCP bridge for coordinating persistent Antigravity CLI workers",
-  "homepage": "https://github.com/Daniiislo/antigravity-mcp-bridge#readme",
+  "homepage": "https://github.com/albid0minator/antigravity-mcp-bridge#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Daniiislo/antigravity-mcp-bridge.git"
+    "url": "git+https://github.com/albid0minator/antigravity-mcp-bridge.git"
   },
   "license": "MIT",
   "interface": {
     "displayName": "Antigravity Bridge",
     "shortDescription": "Coordinate persistent Antigravity CLI workers as implementers and testers",
     "longDescription": "A local Model Context Protocol (MCP) server that lets Codex or Claude Code coordinate persistent Antigravity CLI (agy) workers as independent implementers and testers over stdio.",
-    "developerName": "Daniiislo",
+    "developerName": "albid0minator",
     "category": "Development",
     "capabilities": [
       "Interactive",
       "Write"
     ],
-    "websiteURL": "https://github.com/Daniiislo/antigravity-mcp-bridge"
+    "websiteURL": "https://github.com/albid0minator/antigravity-mcp-bridge"
   },
   "extensions": {
     "com.openai": {
@@ -27,13 +27,13 @@
         "displayName": "Antigravity Bridge",
         "shortDescription": "Coordinate persistent Antigravity CLI workers as implementers and testers",
         "longDescription": "A local Model Context Protocol (MCP) server that lets Codex or Claude Code coordinate persistent Antigravity CLI (agy) workers as independent implementers and testers over stdio.",
-        "developerName": "Daniiislo",
+        "developerName": "albid0minator",
         "category": "Development",
         "capabilities": [
           "Interactive",
           "Write"
         ],
-        "websiteURL": "https://github.com/Daniiislo/antigravity-mcp-bridge"
+        "websiteURL": "https://github.com/albid0minator/antigravity-mcp-bridge"
       }
     }
   }

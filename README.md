@@ -1,14 +1,16 @@
 # Antigravity MCP Bridge
 
-Turn [Codex](https://developers.openai.com/codex/) or [Claude Code](https://claude.com/claude-code) into an orchestrator that delegates implementation and testing to persistent [Antigravity](https://antigravity.google) CLI (`agy`) workers.
+Turn [Codex](https://developers.openai.com/codex/) or [Claude Code](https://claude.com/claude-code) into an orchestrator that delegates implementation and testing to persistent workers: [Antigravity](https://antigravity.google) CLI (`agy`), OpenCode or Claude Code ([providers](#providers)).
 
 ```text
-you ↔ Codex/Claude (orchestrator) ⇆ Antigravity Bridge (this MCP server) ⇆ agy workers (implementer / tester)
+you ↔ Codex/Claude (orchestrator) ⇆ Antigravity Bridge (this MCP server) ⇆ agy / opencode / claude workers (implementer / tester)
 ```
 
 - **Persistent workers** — each worker keeps its conversation and workspace across tasks; resume the same implementer for follow-up fixes instead of re-explaining context.
 - **Async jobs** — dispatch a brief, get the result when it finishes (MCP Tasks when the host supports it, one terminal wait otherwise). No polling loops.
 - **Live dashboard** — watch conversations, steps, and tool calls of every worker in a local read-only web UI.
+- **Mini live view** — a small page that opens on the first job and shows each worker's input, output, tool results and silence timer.
+- **Pause, resume, overview** — stop a job without losing its conversation, and see what each worker did.
 - **Deadline with grace** — near the time limit workers are asked to wrap up, so a result returned in the final window is a normal handoff, not a lost turn.
 - **Bounded and audited** — every job is persisted as NDJSON history; briefs, stderr, and inspection payloads are size-capped; workers stay inside the workspace roots you allow.
 
@@ -16,6 +18,7 @@ you ↔ Codex/Claude (orchestrator) ⇆ Antigravity Bridge (this MCP server) ⇆
 
 - Codex CLI/Desktop or Claude Code
 - [Antigravity CLI](https://antigravity.google) (`agy`), authenticated
+- Optional, for the other providers: OpenCode, Claude Code
 - Node.js 20+ on `PATH`
 
 ## Install
@@ -23,7 +26,7 @@ you ↔ Codex/Claude (orchestrator) ⇆ Antigravity Bridge (this MCP server) ⇆
 **Codex:**
 
 ```bash
-codex plugin marketplace add Daniiislo/antigravity-mcp-bridge --ref main
+codex plugin marketplace add albid0minator/antigravity-mcp-bridge --ref main
 codex plugin add antigravity-mcp-bridge
 ```
 
@@ -37,7 +40,7 @@ direct_only_tool_namespaces = ["mcp__antigravity_bridge"]
 **Claude Code:**
 
 ```bash
-claude plugin marketplace add Daniiislo/antigravity-mcp-bridge
+claude plugin marketplace add albid0minator/antigravity-mcp-bridge
 claude plugin install antigravity-mcp-bridge@antigravity-bridge
 ```
 
@@ -101,7 +104,7 @@ create_worker → dispatch_task → (host observes completion via MCP Task)
                → send_followup → close_worker
 ```
 
-The default `core` toolset exposes 12 tools: `list_models`, `runtime_info`, `create_worker`, `dispatch_task`, `wait_task`, `inspect_task`, `send_followup`, `cancel_task`, `close_worker`, `agy_history`, `agy_events`, and `open_dashboard`. Six legacy and maintenance tools (`agy_delegate`, `agy_status`, `agy_stop`, `agy_reset`, `clean_history`, `delete_task`) are not registered by default, which saves about 3,500 characters of controller context every turn. Restore all 18 with `AGY_TOOLSET=full` or `"toolset": "full"` in `~/.antigravity-bridge/config.json`; `runtime_info` reports the active `toolset`.
+The default `core` toolset exposes 15 tools: `list_models`, `overview`, `pause_task`, `set_preferences`, `runtime_info`, `create_worker`, `dispatch_task`, `wait_task`, `inspect_task`, `send_followup`, `cancel_task`, `close_worker`, `agy_history`, `agy_events`, and `open_dashboard`. Six legacy and maintenance tools (`agy_delegate`, `agy_status`, `agy_stop`, `agy_reset`, `clean_history`, `delete_task`) are not registered by default, which saves about 3,500 characters of controller context every turn. Restore all 21 with `AGY_TOOLSET=full` or `"toolset": "full"` in `~/.antigravity-bridge/config.json`; `runtime_info` reports the active `toolset`.
 
 You don't need to teach the host any of this: the bridge serves its own usage protocol through the MCP initialize instructions, generated from live configuration, so the orchestrator always follows the rules of the exact build it is running.
 
@@ -123,6 +126,8 @@ Headless `agy` cannot prompt, so it auto-denies any tool permission it has not b
 
 Say *"open dashboard"* in the host, or run `npm run dashboard` from a clone. Local loopback only, per-process token, strict CSP, zero external assets.
 
+The **mini live view** is the same address followed by `mini`. It opens by itself on the first job (`AGY_MINI_AUTO_OPEN=false` to disable).
+
 ## Configuration
 
 Most installs need only `allowed_roots` (above). Everything else is optional and defaults are sensible:
@@ -130,7 +135,7 @@ Most installs need only `allowed_roots` (above). Everything else is optional and
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `AGY_ALLOWED_ROOTS` | config file → user home | Allowed workspace roots, `;`-separated (Windows) or `:` (macOS/Linux). |
-| `AGY_TOOLSET` | config file `toolset` → `core` | `core` registers 12 tools; `full` also registers `agy_delegate`, `agy_status`, `agy_stop`, `agy_reset`, `clean_history`, `delete_task`. Env wins over the file. |
+| `AGY_TOOLSET` | config file `toolset` → `core` | `core` registers 15 tools; `full` also registers `agy_delegate`, `agy_status`, `agy_stop`, `agy_reset`, `clean_history`, `delete_task`. Env wins over the file. |
 | `AGY_ADD_DIRS` | config file `add_dirs` → none | Extra directories workers may read (`--add-dir`), same separator rules. Real paths only. |
 | `AGY_WORKER_RULES` | `on` | Append a short read-once / short-handoff contract to every job prompt; `off` sends the raw brief. |
 | `AGY_BIN` | auto-discovered | `agy` executable name or path. |
@@ -208,7 +213,7 @@ The defaults work: no timeout or tool-wrapping setting is needed.
 Any host can run the server from a clone — the repo ships prebuilt artifacts:
 
 ```bash
-git clone https://github.com/Daniiislo/antigravity-mcp-bridge.git
+git clone https://github.com/albid0minator/antigravity-mcp-bridge.git
 ```
 
 Point your host at `<clone>/plugins/antigravity-mcp-bridge/dist/index.js` and set `AGY_ALLOWED_ROOTS`.
@@ -223,7 +228,7 @@ Point your host at `<clone>/plugins/antigravity-mcp-bridge/dist/index.js` and se
 ## Development
 
 ```bash
-git clone https://github.com/Daniiislo/antigravity-mcp-bridge.git
+git clone https://github.com/albid0minator/antigravity-mcp-bridge.git
 cd antigravity-mcp-bridge
 npm ci
 npm test          # builds, then runs the full suite
@@ -235,5 +240,7 @@ npm run smoke
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+Started as a fork of [Daniiislo/antigravity-mcp-bridge](https://github.com/Daniiislo/antigravity-mcp-bridge), now developed independently.
 
 Deep-dive: deadline and retry contracts, safety properties, token conservation notes → [docs/advanced.md](docs/advanced.md)

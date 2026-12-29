@@ -30,7 +30,7 @@ describe("Agent Plugins Manifests", () => {
     expect(plugin.interface.displayName).toBe("Antigravity Bridge");
     expect(typeof plugin.interface.shortDescription).toBe("string");
     expect(typeof plugin.interface.longDescription).toBe("string");
-    expect(plugin.interface.developerName).toBe("Daniiislo");
+    expect(plugin.interface.developerName).toBe("albid0minator");
     expect(plugin.interface.category).toBe("Development");
     expect(Array.isArray(plugin.interface.capabilities)).toBe(true);
     expect(plugin.interface.capabilities).toContain("Interactive");
@@ -39,7 +39,7 @@ describe("Agent Plugins Manifests", () => {
     // OpenAI extension namespace
     expect(plugin.extensions?.["com.openai"]?.interface).toBeDefined();
     expect(plugin.extensions["com.openai"].interface.displayName).toBe("Antigravity Bridge");
-    expect(plugin.extensions["com.openai"].interface.developerName).toBe("Daniiislo");
+    expect(plugin.extensions["com.openai"].interface.developerName).toBe("albid0minator");
   });
 
   it("mcp.json exists and defines a portable stdio server configuration", () => {

@@ -44,8 +44,11 @@ try {
     "inspect_task",
     "list_models",
     "open_dashboard",
+    "overview",
+    "pause_task",
     "runtime_info",
     "send_followup",
+    "set_preferences",
     "wait_task"
   ].sort();
   if (JSON.stringify(names) !== JSON.stringify(expected)) {
@@ -141,7 +144,7 @@ try {
   try {
     await fullClient.connect(fullTransport);
     const fullNames = (await fullClient.listTools()).tools.map((tool) => tool.name);
-    if (fullNames.length !== 18) throw new Error(`expected 18 tools in full toolset, got ${fullNames.length}`);
+    if (fullNames.length !== 21) throw new Error(`expected 21 tools in full toolset, got ${fullNames.length}`);
     const delegateRes = await fullClient.callTool({
       name: "agy_delegate",
       arguments: { role: "implementer", task: "smoke", cwd: root, timeoutSeconds: 5 }
@@ -157,7 +160,7 @@ try {
     await fullClient.close();
   }
 
-  process.stdout.write("MCP smoke test passed: 12 core tools verified, runtime identity, async worker lifecycle (create/dispatch/single-wait/close), open_dashboard, and the full toolset (agy_delegate, delete_task) completed.\n");
+  process.stdout.write("MCP smoke test passed: 15 core tools verified, runtime identity, async worker lifecycle (create/dispatch/single-wait/close), open_dashboard, and the full toolset (agy_delegate, delete_task) completed.\n");
 } finally {
   await client.close();
   rmSync(runsDir, { recursive: true, force: true });
