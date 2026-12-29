@@ -235,7 +235,7 @@ npm test          # builds, then runs the full suite
 npm run smoke
 ```
 
-`npm run build` syncs compiled output and the production dependency closure into `plugins/antigravity-mcp-bridge/` (the marketplace payload) — commit it when changing runtime code. CI runs the suite on Windows and Ubuntu, Node 20 and 22.
+`npm run build` syncs compiled output and the production dependency closure into `plugins/antigravity-mcp-bridge/` (the marketplace payload) — commit it when changing runtime code. The CI workflow (`.github/workflows/ci.yml`) is set up for Ubuntu, Windows and macOS on Node 20 and 22; GitHub keeps workflows off on a fork until you enable them in the Actions tab.
 
 ## License
 
