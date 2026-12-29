@@ -55,7 +55,7 @@ function health(job, now) {
   var silent = running ? (now - Date.parse(job.last_activity_at || job.started_at || job.created_at)) / 1000 : 0;
   var left = job.inactivity_timeout_seconds ? job.inactivity_timeout_seconds - silent : undefined;
   if (job.status === "failed" || job.status === "orphaned") return { css: "failed", icon: "❌", silent: silent };
-  if (job.status === "succeeded") return { css: "ok", icon: "✅", silent: silent };
+  if (job.status === "succeeded") return job.denied ? { css: "quiet", icon: "⚠️", silent: silent } : { css: "ok", icon: "✅", silent: silent };
   if (!running) return { css: "", icon: job.status === "queued" ? "⏳" : "⏹", silent: silent };
   if (left !== undefined && left < 60) return { css: "risk", icon: "🔴", silent: silent, left: left };
   if (silent > QUIET_SECONDS) return { css: "quiet", icon: "🟡", silent: silent, left: left };
@@ -80,6 +80,7 @@ function card(job, now) {
   } else if (job.finished_at) {
     head.appendChild(el("div", "meta", job.status + " · " + span((now - end) / 1000) + " fa"));
   }
+  if (job.denied) head.appendChild(el("div", "error", "azioni negate, controlla il risultato: " + job.denied.join("; ")));
   head.addEventListener("click", function () { open[job.job_id] = !node.open; });
   node.appendChild(head);
   var feed = el("div", "feed");

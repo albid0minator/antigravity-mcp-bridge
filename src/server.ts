@@ -81,6 +81,9 @@ export function createServer(manager: WorkerManager, options: { progressInterval
     return { result, summary };
   };
 
+  /** Hosts have ended their turn after a fire-and-forget dispatch, so the response says what to do. */
+  const NOT_DONE = " NOT FINISHED and nothing will notify you: call wait_task with this job_id before ending your turn.";
+
   // --- Controller Tools ---
 
   server.registerTool("runtime_info", {
@@ -176,7 +179,7 @@ export function createServer(manager: WorkerManager, options: { progressInterval
         const dispatchNote = result.warnings && result.warnings.length > 0 ? ` DISPATCH WARNING: ${result.warnings.join(" ")}` : "";
         return success(waited.result, withHostWarnings(`${waited.summary}${dispatchNote}`));
       }
-      return success(withIds(result), withHostWarnings(summary));
+      return success(withIds(result), withHostWarnings(`${summary}${NOT_DONE}`));
     } catch (error) {
       return failure(error);
     }
@@ -229,7 +232,7 @@ export function createServer(manager: WorkerManager, options: { progressInterval
         const waited = await waitForTerminal(result.jobId, context);
         return success(waited.result, withHostWarnings(waited.summary));
       }
-      return success(withIds(result), withHostWarnings(`Enqueued follow-up ${result.jobId} on worker ${result.workerId}.`));
+      return success(withIds(result), withHostWarnings(`Enqueued follow-up ${result.jobId} on worker ${result.workerId}.${NOT_DONE}`));
     } catch (error) {
       return failure(error);
     }

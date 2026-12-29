@@ -1,4 +1,6 @@
+import { normalizeDeniedAction } from "./agy-protocol.js";
 import type { NormalizedEvent } from "./event-store.js";
+import { addDeniedAction, stepDenial } from "./job-activity.js";
 
 /** Turns one job's recorded events into the compact feed the mini page shows. */
 
@@ -30,6 +32,8 @@ export interface LiveJob extends Omit<LiveJobSource, "result"> {
   /** The full request the worker received (bounded). */
   input: string;
   answer?: string;
+  /** Actions the worker was not allowed to run: its result needs checking. */
+  denied?: string[];
   /** The tool that is running right now, if any. */
   current?: string;
   last_activity_at?: string;
@@ -68,9 +72,15 @@ function textOf(data: Record<string, unknown>): { kind: FeedItem["kind"]; text: 
 export function toLiveJob(job: LiveJobSource, events: readonly NormalizedEvent[]): LiveJob {
   const items = new Map<string, FeedItem>();
   let inactivity: number | undefined;
+  const denied: string[] = [];
   for (const { eventType, data } of events) {
     if (eventType === "lifecycle" && typeof data.inactivity_timeout_seconds === "number") inactivity = data.inactivity_timeout_seconds;
+    if (eventType === "lifecycle" && Array.isArray(data.denied_actions)) {
+      for (const item of data.denied_actions) addDeniedAction(denied, normalizeDeniedAction(item));
+    }
     if (eventType !== "step") continue;
+    const denial = stepDenial(data);
+    if (denial) addDeniedAction(denied, denial);
     const index = String(data.step_index ?? items.size);
     if (data.step_type === "tool") {
       const key = `tool:${index}`;
@@ -110,6 +120,7 @@ export function toLiveJob(job: LiveJobSource, events: readonly NormalizedEvent[]
     input: tail(job.brief),
     ...(job.result ? { answer: tail(job.result) } : {}),
     feed,
+    ...(denied.length ? { denied: denied.slice(0, 5) } : {}),
     ...(running ? { current: running.text } : {}),
     ...(last ? { last_activity_at: last } : {}),
     ...(inactivity !== undefined ? { inactivity_timeout_seconds: inactivity } : {})

@@ -26,6 +26,8 @@ export interface LiveJob extends Omit<LiveJobSource, "result"> {
     /** The full request the worker received (bounded). */
     input: string;
     answer?: string;
+    /** Actions the worker was not allowed to run: its result needs checking. */
+    denied?: string[];
     /** The tool that is running right now, if any. */
     current?: string;
     last_activity_at?: string;

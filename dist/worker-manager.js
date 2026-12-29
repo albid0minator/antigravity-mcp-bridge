@@ -862,7 +862,9 @@ export class WorkerManager {
                 continue;
             if (filter?.status && job.status !== filter.status)
                 continue;
+            const provider = this.explicitWorkers.get(job.workerId)?.provider ?? jobsMap.get(job.jobId)?.provider;
             jobsMap.set(job.jobId, {
+                ...(provider ? { provider } : {}),
                 job_id: job.jobId,
                 worker_id: job.workerId,
                 role: job.role,

@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { type BridgeConfig } from "../src/config.js";
+import { createServer } from "../src/server.js";
 import type { NormalizedEvent } from "../src/event-store.js";
 import { toLiveJob } from "../src/mini-view.js";
 import { WorkerManager } from "../src/worker-manager.js";
@@ -95,6 +98,17 @@ describe("toLiveJob", () => {
     expect(live.feed.map((f) => f.output)).toEqual(["git version 2", "file does not exist"]);
   });
 
+  it("flags denied actions, so a succeeded job does not look clean", () => {
+    const denied = step({ step_index: 1, step_type: "tool", tool_name: "run_command", state: "ERROR", tool_info: { parameters: { CommandLine: "test.ps1" }, error: { message: "permission check failed for unsandboxed: user denied permission" } } }, 1);
+    const live = toLiveJob({ ...summary, status: "succeeded" }, [denied]);
+    expect(live.denied).toHaveLength(1);
+    expect(live.denied![0]).toContain("test.ps1");
+
+    const reported = toLiveJob(summary, [event("lifecycle", { lifecycle: "succeeded", denied_actions: ["run_command"] }, "2026-01-01T00:00:01.000Z")]);
+    expect(reported.denied).toEqual(["run_command"]);
+    expect(toLiveJob(summary, []).denied).toBeUndefined();
+  });
+
   it("takes the inactivity limit from the queued event", () => {
     const live = toLiveJob(summary, [event("lifecycle", { lifecycle: "queued", inactivity_timeout_seconds: 300 }, "2026-01-01T00:00:00.000Z")]);
     expect(live.inactivity_timeout_seconds).toBe(300);
@@ -142,5 +156,27 @@ describe("mini page", () => {
     const silent: string[] = [];
     await runClaude(makeManager({ dashboardEnabled: true, dashboardPort: 0 }, (url) => silent.push(url)), "three");
     expect(silent).toEqual([]);
+  });
+});
+
+describe("provider and dispatch wording", () => {
+  it("keeps the provider of a job this process is running", async () => {
+    const mgr = makeManager();
+    const jobId = await runClaude(mgr, "build it");
+    expect((await mgr.getHistory({ limit: 5 })).jobs.find((j) => j.job_id === jobId)?.provider).toBe("claude");
+  });
+
+  it("says nobody will report back when dispatch does not wait", async () => {
+    const mgr = makeManager();
+    const worker = await mgr.createWorker({ role: "implementer", workspace: process.cwd(), provider: "claude" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer(mgr).server.connect(serverSide);
+    const client = new Client({ name: "t", version: "1" });
+    await client.connect(clientSide);
+    for (const [name, args] of [["dispatch_task", { brief: "one" }], ["send_followup", { finding: "two" }]] as const) {
+      const response = await client.callTool({ name, arguments: { worker_id: worker.workerId, ...args } });
+      expect((response.content as Array<{ text: string }>)[0]!.text).toMatch(/nothing will notify you.*wait_task/i);
+    }
+    await client.close();
   });
 });

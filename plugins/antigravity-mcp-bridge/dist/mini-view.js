@@ -1,3 +1,5 @@
+import { normalizeDeniedAction } from "./agy-protocol.js";
+import { addDeniedAction, stepDenial } from "./job-activity.js";
 const MAX_FEED_ITEMS = 40;
 const MAX_ITEM_CHARS = 2_000;
 const MAX_BRIEF_CHARS = 200;
@@ -27,11 +29,19 @@ function textOf(data) {
 export function toLiveJob(job, events) {
     const items = new Map();
     let inactivity;
+    const denied = [];
     for (const { eventType, data } of events) {
         if (eventType === "lifecycle" && typeof data.inactivity_timeout_seconds === "number")
             inactivity = data.inactivity_timeout_seconds;
+        if (eventType === "lifecycle" && Array.isArray(data.denied_actions)) {
+            for (const item of data.denied_actions)
+                addDeniedAction(denied, normalizeDeniedAction(item));
+        }
         if (eventType !== "step")
             continue;
+        const denial = stepDenial(data);
+        if (denial)
+            addDeniedAction(denied, denial);
         const index = String(data.step_index ?? items.size);
         if (data.step_type === "tool") {
             const key = `tool:${index}`;
@@ -71,6 +81,7 @@ export function toLiveJob(job, events) {
         input: tail(job.brief),
         ...(job.result ? { answer: tail(job.result) } : {}),
         feed,
+        ...(denied.length ? { denied: denied.slice(0, 5) } : {}),
         ...(running ? { current: running.text } : {}),
         ...(last ? { last_activity_at: last } : {}),
         ...(inactivity !== undefined ? { inactivity_timeout_seconds: inactivity } : {})
