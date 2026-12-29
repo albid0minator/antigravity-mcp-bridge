@@ -1,6 +1,27 @@
 # Advanced reference
 
-Deep-dive material for the Antigravity MCP Bridge — everything trimmed from the [README](../README.md) for daily use. Contents: [deadline and retry contracts](#deadline-retry-and-preflight-contracts), [safety properties](#safety-properties), [token conservation](#token-conservation-for-controllers), [dashboard and history CLI](#dashboard-and-history-cli), [configuration reference](#configuration-reference).
+Deep-dive material for the Antigravity MCP Bridge — everything trimmed from the [README](../README.md) for daily use. Contents: [providers](#providers), [pause, resume and overview](#pause-resume-and-overview), [deadline and retry contracts](#deadline-retry-and-preflight-contracts), [safety properties](#safety-properties), [token conservation](#token-conservation-for-controllers), [dashboard and history CLI](#dashboard-and-history-cli), [configuration reference](#configuration-reference).
+
+## Providers
+
+`create_worker` takes `provider`: `agy` (default), `opencode` or `claude`. History, pause, resume and the dashboard work the same way for all three.
+
+| | `agy` | `opencode` | `claude` |
+| --- | --- | --- | --- |
+| Runs | Antigravity CLI | `opencode run`, one process per turn | Claude Code headless (`claude -p`), one process per turn |
+| Permissions | `AGY_IMPLEMENTER_MODE` / `AGY_TESTER_MODE` | your OpenCode rules; `OPENCODE_AUTO` approves what is not denied | `CLAUDE_PERMISSION_MODE` / `CLAUDE_TESTER_PERMISSION_MODE` |
+| Live output | text and tool calls | text; a tool appears when it finishes | text, tool calls and summarized reasoning |
+
+- **Restricting providers.** `AGY_PROVIDERS` is a hard limit set by the host. The `set_preferences` tool stores a preference that can only narrow it, shared by all hosts.
+- **No nested delegation.** Worker processes are marked (`AGY_BRIDGE_WORKER=1`) and a bridge started inside one refuses to create workers. `claude` workers also start with `--strict-mcp-config`.
+- **OpenCode briefs** are limited to 8,000 characters, because they are passed on the command line.
+- **Claude reasoning** is requested with `--thinking-display summarized`, which `claude --help` does not list. If `claude` workers fail at startup after a CLI change, check this flag first.
+
+## Pause, resume and overview
+
+- `pause_task({ job_id })` stops a job and keeps its conversation; `cancel_task` discards it.
+- `create_worker` with `resume_job_id` or `resume_conversation_id` continues that conversation, also after a bridge restart. A conversation can only be resumed by the provider that created it.
+- `overview` lists recent jobs per worker: status, changed files, commands run, last progress and the conversation id.
 
 ## Deadline, retry, and preflight contracts
 
@@ -40,7 +61,7 @@ Use optional `request_key` for uncertain retries with exactly the same worker, b
 
 ### Tester mode
 
-Testers are launched with `--mode plan`. Current `agy` prints `warning: --mode plan has no effect while slash command expansion is disabled.`, and the bridge keeps slash commands disabled, so the flag does nothing. In testing with agy 1.3.5, even with plan mode honored a tester could still run commands and create files when the prompt asks for it, and omitting `--mode` behaves the same, so the tester role is review-only by instruction, not an enforced read-only sandbox. Use `constraints` on `create_worker` to state the rule, and treat the tester-modified-files warning as a signal to review the diff.
+`agy` testers are launched with `--mode plan` unless `AGY_TESTER_MODE` says otherwise. Current `agy` prints `warning: --mode plan has no effect while slash command expansion is disabled.`, and the bridge keeps slash commands disabled, so the flag does nothing. In testing with agy 1.3.5, even with plan mode honored a tester could still run commands and create files when the prompt asks for it, and omitting `--mode` behaves the same, so the tester role is review-only by instruction, not an enforced read-only sandbox. Use `constraints` on `create_worker` to state the rule, and treat the tester-modified-files warning as a signal to review the diff.
 
 ## Token conservation for controllers
 
@@ -59,7 +80,9 @@ The dashboard serves over loopback HTTP (`127.0.0.1`) with a per-process token:
 - Via the host session: call the `open_dashboard` tool (or say *"open dashboard"*).
 - Standalone from a clone: `npm run dashboard` — reads the same per-user shared history store regardless of the current directory.
 
-Features: project filter (dropdown or `?project=<name>`), split-pane conversation/activity/raw-event views, single-job and bulk history deletion, live SSE streaming with reconnect cursor deduplication and polling fallback.
+**Mini live view.** The dashboard address followed by `mini` is a small page with one card per recent job (the last 8): the brief, the tool running now, text output, tool results, the final answer, and how long the worker has been silent. A card turns yellow after 60 seconds without activity and red in the last minute before the inactivity timeout. It reads the shared history, so it also shows jobs of other bridge processes; it stays reachable only while the process that served it runs. It opens in the browser on the first job of each bridge process unless `AGY_MINI_AUTO_OPEN=false`.
+
+Features of the full dashboard: project filter (dropdown or `?project=<name>`), split-pane conversation/activity/raw-event views, single-job and bulk history deletion, live SSE streaming with reconnect cursor deduplication and polling fallback.
 
 Clean or prune the shared history store from your terminal:
 
@@ -103,6 +126,16 @@ All configuration is environment variables except `allowed_roots`, `add_dirs` an
 | `AGY_DANGEROUSLY_SKIP_PERMISSIONS` | `false` | Bypass prompts; not recommended. |
 | `AGY_DASHBOARD_ENABLED` | `true` | Enable local read-only web dashboard. |
 | `AGY_DASHBOARD_PORT` | `0` | Port for dashboard HTTP server (`0` for dynamic ephemeral port). |
+| `AGY_MINI_AUTO_OPEN` | `true` | Open the mini live view in the browser on the first job. |
+| `AGY_PROVIDERS` | all | Providers this host may use, for example `agy,claude`. |
+| `AGY_PREFERENCES_FILE` | `~/.antigravity-bridge/preferences.json` | Where `set_preferences` stores the preference. |
+| `AGY_IMPLEMENTER_MODE` / `AGY_TESTER_MODE` | `accept-edits` / `plan` | `agy` mode per role: `accept-edits`, `auto` or `plan`. |
+| `AGY_FALLBACK_MODELS` | Unset | Comma-separated `agy` models to switch to, resuming the conversation, on a 503 or no-capacity error. |
+| `CLAUDE_BIN` / `CLAUDE_MODEL` | from `PATH` / Claude Code default | Executable and model for `claude` workers. |
+| `CLAUDE_PERMISSION_MODE` / `CLAUDE_TESTER_PERMISSION_MODE` | `acceptEdits` / `plan` | `acceptEdits`, `auto` or `plan`, per role. |
+| `OPENCODE_BIN` | from `PATH` | Native `opencode` executable. |
+| `OPENCODE_AGENT` | your OpenCode default | Agent used by `opencode` workers. |
+| `OPENCODE_AUTO` | `false` | Pass `--auto` to `opencode` (approves permissions not explicitly denied). |
 
 **MCP Tasks notes.** MCP Tasks uses the official `@modelcontextprotocol/ext-tasks` V2 schemas. The Antigravity `job_id` is the durable MCP `taskId`; terminal `tasks/get` responses include the same bounded inspection payload that previously required a separate `inspect_task` call.
 

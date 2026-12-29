@@ -30,7 +30,7 @@ export function createServer(manager, options = {}) {
         if (fullToolset)
             server.registerTool(name, config, handler);
     };
-    const server = new TaskAwareServer({ name: "antigravity-mcp-bridge", version: "0.1.0" }, manager);
+    const server = new TaskAwareServer({ name: "antigravity-mcp-bridge", version: "0.5.0" }, manager);
     const clientName = () => server.server.getClientVersion()?.name;
     /** Host configuration warnings, appended once per process to the first dispatch-like response. */
     const withHostWarnings = (summary) => {

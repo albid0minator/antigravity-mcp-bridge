@@ -188,3 +188,11 @@ describe("Agent Plugins Manifests", () => {
     expect(raw).not.toContain("/Users/");
   });
 });
+
+describe("server version", () => {
+  it("reports the package version to MCP hosts", () => {
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const { version } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+    expect(readFileSync(path.join(root, "src", "server.ts"), "utf8")).toContain(`name: "antigravity-mcp-bridge", version: "${version}"`);
+  });
+});
